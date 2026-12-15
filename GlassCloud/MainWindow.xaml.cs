@@ -92,6 +92,7 @@ public partial class MainWindow : Window
         ApplyShuffleVisual();
         UpdateQueueSummary();
         RestoreSettings();
+        InitializeButtonMotion();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -173,8 +174,7 @@ public partial class MainWindow : Window
     };
 
     private void Window_Closing(object? sender, CancelEventArgs e)
-    {
-        if (_allowClose)
+    {        if (_allowClose)
         {
             _settingsTimer.Stop();
             SaveSettingsNow();
@@ -219,6 +219,13 @@ public partial class MainWindow : Window
 
     private async void PlayButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_playRequested)
+        {
+            return;
+        }
+
+        SetPlayLoader(_isPlaying);
+        ArmPlayLoader();
         try
         {
             if (_isPlaying)
@@ -246,8 +253,11 @@ public partial class MainWindow : Window
         {
             ShowPlaybackError(exception);
         }
+        finally
+        {
+            SetPlayLoader(false);
+        }
     }
-
     private async Task PlayTrackAsync(Track track, bool autoPlay)
     {
         var playId = ++_playId;
@@ -413,8 +423,11 @@ public partial class MainWindow : Window
         }
 
         _isPlaying = playing;
-        PlayButtonIcon.Text = playing ? "\uE769" : "\uE768";
-        PlayButtonIcon.Margin = new Thickness(playing ? 0 : 3, 0, 0, 0);
+        _playGlyph = playing ? "\uE769" : "\uE768";
+        if (!_playLoading)
+        {
+            SwapPlayContent(IconText(_playGlyph, playing ? new Thickness(0) : new Thickness(3, 0, 0, 0)), pulse: false);
+        }
         AnimateCover(playing);
         if (playing)
         {
