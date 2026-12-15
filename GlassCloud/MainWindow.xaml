@@ -1,12 +1,312 @@
-﻿<Window x:Class="GlassCloud.MainWindow"
+<Window x:Class="GlassCloud.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:GlassCloud"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        x:Name="RootWindow"
+        Title="GlassCloud" Width="1180" Height="780" MinWidth="960" MinHeight="660"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True"
+        Background="Transparent" Foreground="{StaticResource TextBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        Loaded="Window_Loaded" Closing="Window_Closing" StateChanged="Window_StateChanged">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="48" GlassFrameThickness="-1" CornerRadius="0"
+                      ResizeBorderThickness="7" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
 
+    <Grid x:Name="WindowSurface" Margin="12" Opacity="0"
+          RenderTransformOrigin="0.5,0.5">
+        <Grid.RenderTransform>
+            <TransformGroup>
+                <ScaleTransform x:Name="WindowScale" ScaleX="0.98" ScaleY="0.98" />
+                <TranslateTransform x:Name="WindowTranslate" Y="14" />
+            </TransformGroup>
+        </Grid.RenderTransform>
+
+        <Border x:Name="AcrylicFallback" Style="{StaticResource GlassCard}" Background="#D9141720">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000" BlurRadius="32" ShadowDepth="8" Opacity="0.38" />
+            </Border.Effect>
+            <Grid ClipToBounds="True">
+                <Image x:Name="AmbientImage" Stretch="UniformToFill" Opacity="0.24">
+                    <Image.Effect>
+                        <BlurEffect Radius="75" />
+                    </Image.Effect>
+                </Image>
+                <Border Background="#400C0F17" />
+
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="48" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="17,0,18,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="CloseButton" Width="28" Height="28" Padding="0" Margin="0,0,3,0"
+                                    Background="Transparent" BorderThickness="0" Click="CloseButton_Click"
+                                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Fechar">
+                                <Ellipse Width="12" Height="12" Fill="#FF6B63" />
+                            </Button>
+                            <Button x:Name="MinimizeButton" Width="28" Height="28" Padding="0" Margin="0,0,3,0"
+                                    Background="Transparent" BorderThickness="0" Click="MinimizeButton_Click"
+                                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Minimizar">
+                                <Ellipse Width="12" Height="12" Fill="#F5BE4F" />
+                            </Button>
+                            <Button x:Name="MaximizeButton" Width="28" Height="28" Padding="0"
+                                    Background="Transparent" BorderThickness="0" Click="MaximizeButton_Click"
+                                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Maximizar">
+                                <Ellipse Width="12" Height="12" Fill="#59C959" />
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Border Width="25" Height="25" CornerRadius="8" Background="#28B8A5FF" Margin="0,0,9,0">
+                                <TextBlock Text="&#xEC4F;" FontFamily="{StaticResource IconFont}" FontSize="13"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Text="GlassCloud" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock Text="PLAYER" FontSize="9" FontWeight="SemiBold"
+                                       Foreground="{StaticResource MutedTextBrush}" Margin="9,0,0,0"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button Grid.Column="0" Style="{StaticResource IconButton}" Width="34" Height="34" FontSize="15"
+                                HorizontalAlignment="Right" Content="&#xE713;" Click="SettingsButton_Click"
+                                WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Configurações" />
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="12,0,12,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="0.92*" MinWidth="350" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="1.08*" MinWidth="400" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource GlassCard}" Padding="23">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0" Margin="2,0,2,19">
+                                    <StackPanel>
+                                        <TextBlock Text="Sua fila" FontSize="25" FontWeight="SemiBold" />
+                                        <TextBlock Text="Seus links, no seu ritmo." FontSize="12"
+                                                   Foreground="{StaticResource MutedTextBrush}" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                    <Border HorizontalAlignment="Right" VerticalAlignment="Top" CornerRadius="10"
+                                            Background="#18FFFFFF" Padding="9,5">
+                                        <TextBlock x:Name="QueueCountText" Text="3 faixas" FontSize="11"
+                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                    </Border>
+                                </Grid>
+
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="9" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Grid.Column="0">
+                                        <TextBox x:Name="LinkInput" Style="{StaticResource LinkTextBox}"
+                                                 TextChanged="LinkInput_TextChanged" KeyDown="LinkInput_KeyDown"
+                                                 ToolTip="Cole um link de faixa ou playlist do SoundCloud" />
+                                        <TextBlock x:Name="LinkHint" Text="Cole um link do SoundCloud"
+                                                   Foreground="{StaticResource MutedTextBrush}" FontSize="13"
+                                                   Margin="17,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                    </Grid>
+                                    <Button Grid.Column="2" Style="{StaticResource IconButton}" Height="47" Width="47"
+                                            Content="&#xE710;" Click="AddLinkButton_Click" ToolTip="Adicionar à fila" />
+                                </Grid>
+                                <TextBlock Grid.Row="2" Text="Faixas e playlists (/sets/) • sem busca por texto"
+                                           Foreground="{StaticResource MutedTextBrush}" FontSize="11" Margin="4,9,4,13" />
+
+                                <Border Grid.Row="3" CornerRadius="19" Background="#18080B12" BorderBrush="#16FFFFFF"
+                                        BorderThickness="1" Padding="7">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Margin="6,1,5,5">
+                                            <TextBlock Text="A SEGUIR" FontSize="10" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button x:Name="ShuffleButton" Style="{StaticResource IconButton}" Width="32" Height="32"
+                                                        FontSize="14" Content="&#xE8B1;" Background="Transparent"
+                                                        ToolTip="Ordem aleatória" />
+                                                <Button x:Name="RepeatButton" Style="{StaticResource IconButton}" Width="32" Height="32"
+                                                        FontSize="14" Content="&#xE8EE;" Background="Transparent"
+                                                        ToolTip="Repetir: desligado" />
+                                                <Button x:Name="ClearQueueButton" Style="{StaticResource IconButton}" Width="32" Height="32"
+                                                        FontSize="14" Content="&#xE74D;" Background="Transparent"
+                                                        ToolTip="Limpar fila" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <ListBox x:Name="QueueList" Grid.Row="1" ItemsSource="{Binding QueueItems}"
+                                                 ItemContainerStyle="{StaticResource QueueItem}" Background="Transparent"
+                                                 BorderThickness="0" ScrollViewer.CanContentScroll="False"
+                                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                                 PreviewMouseWheel="QueueList_PreviewMouseWheel">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="42" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Grid.Column="0" Width="36" Height="36" CornerRadius="11"
+                                                                Background="{StaticResource CoverFallback}"
+                                                                HorizontalAlignment="Left">
+                                                            <TextBlock Text="&#xEC4F;" FontFamily="{StaticResource IconFont}"
+                                                                       FontSize="14" HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center" Opacity="0.85" />
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="7,0,10,0">
+                                                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                                                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                            <TextBlock Text="{Binding Artist}" FontSize="11" Margin="0,3,0,0"
+                                                                       Foreground="{StaticResource MutedTextBrush}"
+                                                                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="2" Text="&#xE121;" FontFamily="{StaticResource IconFont}"
+                                                                   FontSize="13" Foreground="{StaticResource MutedTextBrush}"
+                                                                   VerticalAlignment="Center" Opacity="0.65" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </Grid>
+                                </Border>
+                                <TextBlock x:Name="StatusText" Grid.Row="4"
+                                           Text="Prévia visual — reprodução ainda não conectada"
+                                           Foreground="{StaticResource MutedTextBrush}" FontSize="11"
+                                           Margin="4,12,4,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Column="2" Style="{StaticResource GlassCard}" Padding="30,24">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="7" Height="7" Fill="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="AGORA TOCA" FontSize="10" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource MutedTextBrush}" Margin="8,0,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Text="SOUNDCLOUD WIDGET" FontSize="9" HorizontalAlignment="Right"
+                                               Foreground="{StaticResource MutedTextBrush}" Opacity="0.7" />
+                                </Grid>
+
+                                <StackPanel Grid.Row="1" VerticalAlignment="Center">
+                                    <Border x:Name="CoverBorder" Width="300" Height="300" MaxHeight="330" CornerRadius="27"
+                                            Background="{StaticResource CoverFallback}" BorderBrush="#45FFFFFF"
+                                            BorderThickness="1" RenderTransformOrigin="0.5,0.5" ClipToBounds="True">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform x:Name="CoverScale" ScaleX="1" ScaleY="1" />
+                                        </Border.RenderTransform>
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#8070C5" BlurRadius="32" ShadowDepth="8" Opacity="0.28" />
+                                        </Border.Effect>
+                                        <Grid>
+                                            <Image x:Name="CurrentArtworkImage" Stretch="UniformToFill" />
+                                            <TextBlock x:Name="CoverFallbackIcon" Text="&#xEC4F;" FontFamily="{StaticResource IconFont}"
+                                                       FontSize="72" Opacity="0.7" HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+
+                                    <TextBlock x:Name="CurrentTitleText" Text="Midnight Colors" FontSize="28"
+                                               FontWeight="SemiBold" TextAlignment="Center" Margin="20,24,20,0"
+                                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    <TextBlock x:Name="CurrentArtistText" Text="GlassCloud Demo" FontSize="14"
+                                               Foreground="{StaticResource MutedTextBrush}" TextAlignment="Center"
+                                               Margin="12,6,12,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    <TextBlock HorizontalAlignment="Center" Margin="0,9,0,0" FontSize="12">
+                                        <Hyperlink x:Name="AttributionLink" RequestNavigate="AttributionLink_RequestNavigate"
+                                                   Foreground="{StaticResource AccentBrush}" TextDecorations="None">
+                                            <Run Text="Tocando no SoundCloud" />
+                                        </Hyperlink>
+                                        <Run Text="  &#xE8A7;" Foreground="{StaticResource MutedTextBrush}" />
+                                    </TextBlock>
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="2">
+                                    <Slider x:Name="ProgressSlider" Style="{StaticResource ModernSlider}"
+                                            Minimum="0" Maximum="100" Value="0" IsMoveToPointEnabled="True" />
+                                    <Grid Margin="1,-2,1,9">
+                                        <TextBlock x:Name="PositionText" Text="0:00" FontSize="11"
+                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                        <TextBlock x:Name="DurationText" Text="0:00" FontSize="11" HorizontalAlignment="Right"
+                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                    </Grid>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Button x:Name="PreviousButton" Style="{StaticResource IconButton}" Content="&#xE892;"
+                                                Background="Transparent" BorderThickness="0" Click="PreviousButton_Click" />
+                                        <Button x:Name="PlayButton" Style="{StaticResource IconButton}" Width="58" Height="58"
+                                                Margin="17,0" Background="#35B8A5FF" BorderBrush="#70B8A5FF"
+                                                Click="PlayButton_Click">
+                                            <TextBlock x:Name="PlayButtonIcon" Text="&#xE768;" FontFamily="{StaticResource IconFont}"
+                                                       FontSize="23" Margin="3,0,0,0" />
+                                        </Button>
+                                        <Button x:Name="NextButton" Style="{StaticResource IconButton}" Content="&#xE893;"
+                                                Background="Transparent" BorderThickness="0" Click="NextButton_Click" />
+                                    </StackPanel>
+                                    <Grid Margin="10,15,10,0">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <TextBlock Text="&#xE767;" FontFamily="{StaticResource IconFont}" FontSize="15"
+                                                       Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                            <Slider x:Name="VolumeSlider" Style="{StaticResource ModernSlider}" Width="115"
+                                                    Minimum="0" Maximum="100" Value="70" IsMoveToPointEnabled="True" />
+                                            <TextBlock x:Name="VolumeText" Text="70" Width="27" Margin="7,0,0,0" FontSize="11"
+                                                       Foreground="{StaticResource MutedTextBrush}" TextAlignment="Right" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border x:Name="WidgetArea" Height="76" Margin="0,15,0,0" CornerRadius="15"
+                                            Background="#24090D14" BorderBrush="#20FFFFFF" BorderThickness="1">
+                                        <Grid x:Name="WidgetHost">
+                                            <TextBlock x:Name="WidgetPlaceholder" Text="Widget oficial do SoundCloud"
+                                                       Foreground="{StaticResource MutedTextBrush}" FontSize="11"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <Border x:Name="SettingsPanel" Grid.Row="1" Panel.ZIndex="20" Width="330"
+                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,7,23,0"
+                            Padding="22" CornerRadius="22" Background="#F020232F"
+                            BorderBrush="#40FFFFFF" BorderThickness="1" Visibility="Collapsed">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="7" Opacity="0.45" />
+                        </Border.Effect>
+                        <StackPanel>
+                            <Grid Margin="0,0,0,18">
+                                <TextBlock Text="Configurações" FontSize="19" FontWeight="SemiBold" />
+                                <Button Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="12"
+                                        HorizontalAlignment="Right" Content="&#xE711;" Background="Transparent"
+                                        Click="CloseSettingsButton_Click" />
+                            </Grid>
+                            <CheckBox x:Name="ShowWidgetCheck" Content="Mostrar widget do SoundCloud"
+                                      IsChecked="True" Foreground="{StaticResource TextBrush}" Margin="0,0,0,15" />
+                            <CheckBox x:Name="AmbientGlowCheck" Content="Brilho ambiente com a capa"
+                                      IsChecked="True" Foreground="{StaticResource TextBrush}" />
+                            <TextBlock Text="As opções serão salvas neste dispositivo." FontSize="11"
+                                       Foreground="{StaticResource MutedTextBrush}" Margin="0,18,0,0" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Border>
     </Grid>
 </Window>
