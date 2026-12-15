@@ -1,0 +1,101 @@
+# GlassCloud (nome de trabalho)
+
+Player de música para Windows que toca SoundCloud **apenas** através do player incorporado oficial (widget) dentro do WebView2.
+
+Não usa `client_id`, `api-v2`, yt-dlp, extractors, nem baixa ou guarda áudio. O aplicativo é uma casca própria (fila, controles, preferências) em volta do widget oficial: o som sai do próprio widget do SoundCloud.
+
+> Este projeto não é afiliado, patrocinado nem endossado pelo SoundCloud. "SoundCloud" é marca dos seus respectivos donos. O nome, o ícone e a interface do app não usam o logotipo do SoundCloud nem sugerem endosso.
+
+## Recursos
+
+- Janela sem borda com Acrylic do Windows 11 (e fundo sólido de fallback), cartões de vidro, botões de janela estilo semáforo e ícones Segoe Fluent.
+- Colar link de faixa ou de playlist (`/sets/`): a playlist é expandida em faixas via `getSounds` do widget; links inválidos, de perfil ou de outro site recebem mensagem amigável.
+- Fila própria: adicionar, remover, mover para cima/baixo, limpar, embaralhar e repetir (desligado / tudo / uma).
+- Reprodução pelo widget oficial: play/pause, avanço/retrocesso (faixa anterior reinicia após 3 s), busca por clique ou teclado na barra de progresso, volume, avanço automático no evento `finish`.
+- Artista, título, capa, duração e o link "Tocando no SoundCloud" apontando para o `permalink_url` da faixa atual.
+- Configurações: mostrar/ocultar o widget do SoundCloud (padrão: mostrar) e brilho ambiente com a capa (padrão: ligado). Ocultar o widget não interrompe a reprodução.
+- Persistência em `%AppData%\GlassCloud\settings.json`: fila, faixa atual, volume, repeat, shuffle e as duas opções acima. A fila é restaurada ao abrir com a faixa atual carregada (pausada).
+- Sem busca por texto: apenas links colados.
+
+## Requisitos
+
+- Windows 10 versão 2004 (build 19041) ou superior, x64.
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) para compilar (o projeto usa `net8.0-windows10.0.19041.0`, WPF).
+- [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (já vem no Windows 11; no Windows 10 pode ser necessário instalá-lo).
+- Conexão com a internet e acesso ao SoundCloud (o widget precisa carregar faixas e capas).
+
+O Acrylic depende do compositor do Windows 11; onde ele não estiver disponível, a janela usa um fundo sólido escuro em vez de falhar.
+
+## Compilar e rodar
+
+```powershell
+dotnet build GlassCloud.sln -c Release
+dotnet run --project GlassCloud -c Release
+```
+
+O executável fica em `GlassCloud\bin\Release\net8.0-windows10.0.19041.0\GlassCloud.exe`.
+
+Testes unitários (lógica pura: validação de links, fila e persistência):
+
+```powershell
+dotnet test GlassCloud.sln -c Release
+```
+
+## Como usar
+
+1. Abra o app e cole um link do SoundCloud na caixa à esquerda (faixa ou playlist `/sets/`). Pressione `Enter` ou clique em `+`.
+2. A faixa (ou cada faixa da playlist) entra na fila. O primeiro item adicionado é selecionado e carregado pausado; adicionar nunca começa a tocar sozinho.
+3. Dê dois cliques numa faixa da fila ou use os controles para tocar. O botão de play/pause, a barra de progresso, o volume, o repeat e o shuffle controlam o widget.
+4. O botão de engrenagem abre as configurações (widget visível e brilho ambiente). O `×` da faixa remove, e as setas sobem/descem a faixa na fila.
+5. Ao fechar, tudo é salvo; ao reabrir, a fila e a faixa atual voltam carregadas (pausadas).
+
+Arquivos do app:
+
+- `%AppData%\GlassCloud\settings.json` — preferências e fila.
+- `%LocalAppData%\GlassCloud\site\player.html` — página local do widget gerada pelo app na inicialização.
+- `%LocalAppData%\GlassCloud\webview2\` — dados do WebView2.
+- `%LocalAppData%\GlassCloud\crash.log` — registro de erro não tratado, se ocorrer.
+
+## Como funciona
+
+- `GlassCloud\Services\WidgetPlayer.cs` inicializa o WebView2 com `--autoplay-policy=no-user-gesture-required`, mapeia o host virtual `glass.local` para uma página local que carrega o script oficial do widget (`https://w.soundcloud.com/player/api.js`) e conversa por mensagens JSON (`chrome.webview.postMessage`).
+- Comandos app → página: `load`, `probe`, `play`, `pause`, `seek`, `volume`.
+- Eventos página → app: `ready`, `state`, `finish`, `sound`, `sounds`, `error`.
+- A página principal hospeda o widget visível (`single_active: 'false'`). Um segundo widget oculto e preguiçoso é usado só para `probe` (ler metadados e faixas de playlists sem interromper a reprodução atual).
+- Cada carga tem um `requestId`; enquanto uma nova carga está em andamento, eventos da carga anterior são ignorados pelo app, evitando que a interface mostre uma faixa diferente da que o widget está tocando.
+- `GlassCloud\Models\PlayQueue.cs` implementa a fila, o histórico do shuffle e os modos de repetição; `GlassCloud\Services\LinkValidator.cs` valida e normaliza links; `GlassCloud\Services\SettingsStore.cs` lê/grava o JSON com tolerância a arquivo ausente ou corrompido.
+- `GlassCloud\MainWindow.xaml(.cs)` contém a janela, a animação de entrada/saída, o Acrylic via `DwmSetWindowAttribute`, a ponte com o `WidgetPlayer` e a restauração/salvamento das preferências.
+
+## O que foi verificado de fato
+
+Verificado ao vivo no Windows (capturas de tela e inspeção do `settings.json`):
+
+- Iniciar o app, carregar o widget oficial e importar uma faixa e uma playlist `/sets/` (expandida em várias faixas) sem interromper a reprodução em andamento.
+- Play/pause (ícone, estado e texto de status), busca na barra de progresso por clique, avanço automático no fim da faixa, repetir uma faixa, alternar shuffle/repeat com destaque visual.
+- Duplo clique na fila, remover a faixa atual (pausa e carrega a próxima pausada com título e widget sincronizados).
+- Mensagem amigável para link de outro site e para faixa indisponível/privada/bloqueada (usei um link de faixa inexistente; o widget respondeu com erro e o app mostrou "Faixa privada, bloqueada ou indisponível no SoundCloud.").
+- Persistência: `settings.json` gravado durante o uso e ao fechar; ao reabrir, fila de 5 faixas, faixa atual, volume, widget visível/oculto e brilho ambiente foram restaurados corretamente.
+- Ocultar o widget preserva o layout e a reprodução; mostrar de novo exibe o widget e o play funciona.
+
+Testes automatizados: 28 testes xUnit passando (`LinkValidator`, `PlayQueue`, `SettingsStore`).
+
+Não verificado / fora do escopo atual:
+
+- **Não consigo ouvir o áudio** neste ambiente. O som depende do widget oficial; o que verifiquei foram o estado do widget (tocando/pausado, posição, fim da faixa) e a interface reagindo a ele.
+- Links reais de faixas privadas/bloqueadas por região ou DRM (o caminho de erro foi verificado com uma faixa indisponível).
+- Reordenar faixas arrastando (a reordenação é pelos botões subir/descer; a lógica da fila é testada, mas o clique nos botões de mover não foi exercitado ao vivo nesta fase).
+- Teclas de mídia / SMTC (não implementado), busca por texto (propositalmente ausente), download/offline (fora de escopo).
+- Publicação/distribuição, instalador e assinatura de código.
+
+## Limitações e avisos
+
+- Depende inteiramente do widget oficial do SoundCloud: se o SoundCloud mudar o player, exigir login, bloquear o conteúdo ou ficar fora do ar, o app não tem como contornar (e não tenta).
+- O app não extrai áudio nem acessa API interna; portanto não consegue tocar nada que o widget não carregue.
+- A fila e os metadados (título, artista, capa, duração, permalink) vêm do widget (`getSounds`/`getCurrentSound`), não de API privada.
+- Antes de publicar ou distribuir, revise os Termos de Uso, as diretrizes de marca/atribuição e as regras de desenvolvedor do SoundCloud, além da licença do WebView2 e do .NET. O nome GlassCloud é um nome de trabalho e não deve ser acompanhado do logotipo do SoundCloud.
+
+## Estrutura
+
+- `GlassCloud/` — app WPF (`App.xaml`, `MainWindow.xaml`, modelos e serviços).
+- `GlassCloud.Tests/` — testes xUnit da lógica pura (`LinkValidatorTests`, `PlayQueueTests`, `SettingsStoreTests`).
+- `GlassCloud.sln` — solução com os dois projetos.
