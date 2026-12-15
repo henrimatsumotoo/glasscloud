@@ -171,6 +171,22 @@ public sealed class WidgetPlayer : IDisposable
         return SendAsync(new WidgetCommand("volume", Volume: normalizedVolume));
     }
 
+    // Consulta de leitura sobre o próprio WebView2 (não é comando para o widget).
+    public bool IsDocumentPlayingAudio
+    {
+        get
+        {
+            try
+            {
+                return _initialized && _webView.CoreWebView2?.IsDocumentPlayingAudio == true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
     private async Task SendAsync(WidgetCommand command)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

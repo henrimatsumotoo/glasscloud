@@ -12,6 +12,9 @@ public sealed class SpectrumSmoother
     public const int MaxBars = 96;
     public const double DefaultAttackPerSecond = 2.2;
     public const double DefaultDecayPerSecond = 0.5;
+
+    /// <summary>Queda ao mínimo quando a reprodução para: ~0,4 s até assentar, não 4 s.</summary>
+    public const double SettlePerSecond = 9.0;
     public const double Floor = 0.02;
 
     public Span<float> Levels => _levels;
@@ -40,12 +43,13 @@ public sealed class SpectrumSmoother
         for (var index = 0; index < count; index++)
         {
             var target = float.IsNaN(values[index]) ? 0 : Math.Clamp((double)values[index], 0, 1);
-            _levels[index] = Smooth(_levels[index], target, seconds, attackPerSecond, decayPerSecond);
+            var rate = target > _levels[index] ? attackPerSecond : decayPerSecond;
+            _levels[index] = Smooth(_levels[index], target, seconds, rate, rate);
             values[index] = _levels[index];
         }
     }
 
-    public void Relax(Span<float> values, double seconds, double decayPerSecond = DefaultDecayPerSecond)
+    public void Relax(Span<float> values, double seconds, double decayPerSecond = SettlePerSecond)
     {
         var count = Math.Min(values.Length, _levels.Length);
         for (var index = 0; index < count; index++)

@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     private Track? _loadedTrack;
     private NowPlayingState? _nowPlaying;
     private NowPlayingState? _nowPlayingHold;
+    private readonly SimulatedSpectrumSource _spectrumSource = new();
     private DateTimeOffset _loadingSince;
     private readonly DispatcherTimer _loadingTimer = new() { Interval = TimeSpan.FromMilliseconds(550) };
 
@@ -66,6 +67,10 @@ public partial class MainWindow : Window
         _player.SoundChanged += Player_SoundChanged;
         _player.ErrorOccurred += Player_ErrorOccurred;
         VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
+
+        // O espectro só escuta; não manda nada para o widget.
+        Spectrum.SpectrumSource = _spectrumSource;
+        _spectrumSource.Volume = VolumeSlider.Value / 100;
 
         ProgressSlider.AddHandler(PreviewMouseLeftButtonDownEvent,
             new MouseButtonEventHandler(ProgressSlider_PreviewMouseLeftButtonDown), handledEventsToo: true);
@@ -97,6 +102,8 @@ public partial class MainWindow : Window
         ApplyShuffleVisual();
         UpdateQueueSummary();
         RestoreSettings();
+        IsVisibleChanged += (_, _) => RefreshSpectrum();
+        Closing += (_, _) => Spectrum.SpectrumSource = null;
         InitializeButtonMotion();
     }
 
@@ -213,6 +220,19 @@ public partial class MainWindow : Window
         var maximized = WindowState == WindowState.Maximized;
         WindowSurface.Margin = new Thickness(maximized ? 0 : 12);
         AcrylicFallback.CornerRadius = new CornerRadius(maximized ? 0 : 28);
+        RefreshSpectrum();
+    }
+
+    /// <summary>
+    /// Maximizado/restaurado, minimizado ou oculto: a view liga e desliga o relógio de quadros
+    /// sozinha, mas a fonte também precisa saber para não calcular nada à toa.
+    /// </summary>
+    private void RefreshSpectrum()
+    {
+        _spectrumSource.Suspend = WindowState == WindowState.Minimized || !IsVisible;
+        _spectrumSource.IsPlaying = _isPlaying || _player.IsDocumentPlayingAudio;
+        _spectrumSource.Volume = VolumeSlider.Value / 100;
+        Spectrum.Wake();
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
@@ -513,6 +533,11 @@ public partial class MainWindow : Window
     private void SetPlaying(bool playing)
     {
         _isPlaying = playing;
+
+        // A fonte simulada segue o estado de reprodução do widget (e o próprio WebView2, quando diz).
+        // A view só anima com fonte ativa, então cada mudança de estado a acorda.
+        _spectrumSource.IsPlaying = playing || _player.IsDocumentPlayingAudio;
+        Spectrum.Wake();
         _playGlyph = playing ? "\uE769" : "\uE768";
         ApplyPlayGlyph();
         AnimateCover(playing);
@@ -724,6 +749,8 @@ public partial class MainWindow : Window
     {
         VolumeText.Text = ((int)VolumeSlider.Value).ToString();
         ScheduleSettingsSave();
+        _spectrumSource.Volume = VolumeSlider.Value / 100;
+        Spectrum.Wake();
         if (!_playerReady)
         {
             return;
@@ -1008,6 +1035,7 @@ public partial class MainWindow : Window
             AmbientGlowCheck.IsChecked = saved.AmbientGlow;
             ApplyShowWidget();
             ApplyAmbientGlow();
+            RefreshSpectrum();
 
             if (_queue.Items.Count > 0)
             {

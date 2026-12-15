@@ -16,25 +16,13 @@ public static class SpectrumLayout
     public const double MinimumBarHeight = 2;
 
     /// <summary>Envelope em sino, mínimo nas pontas; a metade superior fica um pouco mais alta.</summary>
-    public static double Envelope(int index, int count)
-    {
-        if (count <= 1)
-        {
-            return 1;
-        }
-
-        var position = index / (double)(count - 1);
-        var distance = Math.Abs(position * 2 - 1);
-        var bell = Math.Pow(1 - distance * distance, 0.7);
-        var halves = position < 0.5 ? 1.0 : 0.92;
-        return Math.Clamp(bell * halves, 0, 1);
-    }
+    public static double Envelope(int index, int count) => SpectrumSignal.Envelope(index, count);
 
     /// <summary>
     /// Barras centradas na largura disponível. Se não couber o número pedido, o passo encolhe
     /// (a largura da barra cai junto) em vez de vazar para fora do controle.
     /// </summary>
-    public static Span<SpectrumBar> Bars(int count, double width, ReadOnlySpan<float> levels, double time)
+    public static Span<SpectrumBar> Bars(int count, double width, ReadOnlySpan<float> levels)
     {
         if (count <= 0 || width <= 0)
         {
@@ -61,23 +49,14 @@ public static class SpectrumLayout
     }
 
     /// <summary>
-    /// Amostras falsas, estáticas no tempo além da pulsação lenta: senoides com fase por barra,
-    /// envelope em sino e um pouco de variação entre as metades. Serve para a fase 1 e para a
-    /// fonte simulada.
+    /// Amostras falsas, só para conferir o traço sem fonte: senoides com fase por barra e envelope
+    /// em sino. Não é usada pelo app em uso normal.
     /// </summary>
     public static Span<SpectrumBar> Samples(int count, double width, double time)
     {
-        var result = new SpectrumBar[count];
-        var pitch = count * (BarWidth + BarGap) > width ? width / count : BarWidth + BarGap;
-        var barWidth = Math.Min(BarWidth, pitch * 0.5);
-        var start = (width - count * pitch) / 2;
-        for (var index = 0; index < count; index++)
-        {
-            var level = Envelope(index, count) * (0.3 + 0.45 * Math.Abs(Math.Sin(time * 1.6 + index * 0.31)));
-            result[index] = new SpectrumBar(start + index * pitch, barWidth, Math.Clamp(level, 0.06, 1));
-        }
-
-        return result;
+        var levels = new float[count];
+        SpectrumSignal.Simulate(levels, time, ReadOnlySpan<float>.Empty, 1, idle: true);
+        return Bars(count, width, levels);
     }
 
     public static double Clamp01(double value) => double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
