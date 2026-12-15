@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:webview="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        xmlns:controls="clr-namespace:GlassCloud.Controls"
         mc:Ignorable="d"
         x:Name="RootWindow"
         Title="GlassCloud" Width="1180" Height="780" MinWidth="960" MinHeight="660"
@@ -216,7 +217,8 @@
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="60" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0">
@@ -230,7 +232,7 @@
                                 </Grid>
 
                                 <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" MaxHeight="372">
                                     <StackPanel Width="390" Margin="0,4">
                                         <Border x:Name="CoverBorder" Width="220" Height="220" CornerRadius="25"
                                                 Background="{StaticResource CoverFallback}" BorderBrush="#45FFFFFF"
@@ -267,7 +269,10 @@
                                     </StackPanel>
                                 </Viewbox>
 
-                                <StackPanel Grid.Row="2">
+                                <controls:SpectrumView x:Name="Spectrum" Grid.Row="2" Margin="2,6,2,4"
+                                                       BarCount="64" IsHitTestVisible="False" />
+
+                                <StackPanel Grid.Row="3">
                                     <Slider x:Name="ProgressSlider" Style="{StaticResource ModernSlider}"
                                             Minimum="0" Maximum="100" Value="0"
                                             KeyUp="ProgressSlider_KeyUp" />

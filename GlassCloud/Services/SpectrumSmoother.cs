@@ -1,0 +1,71 @@
+using System;
+
+namespace GlassCloud.Services;
+
+/// <summary>
+/// Suavização por barra: ataque rápido, queda lenta. Em silêncio (fonte inativa)
+/// as barras caem até o mínimo e o filtro avisa quando podem parar de redesenhar.
+/// </summary>
+public sealed class SpectrumSmoother
+{
+    public const int MinBars = 32;
+    public const int MaxBars = 96;
+    public const double DefaultAttackPerSecond = 2.2;
+    public const double DefaultDecayPerSecond = 0.5;
+    public const double Floor = 0.02;
+
+    public Span<float> Levels => _levels;
+
+    private readonly float[] _levels = new float[MaxBars];
+
+    public void Reset() => Array.Clear(_levels);
+
+    /// <summary>
+    /// Aproxima o nível filtrado do valor medido. As constantes são "quanto do caminho por segundo",
+    /// então o resultado independe da taxa de quadros.
+    /// </summary>
+    public static float Smooth(double current, double target, double seconds,
+        double attackPerSecond = DefaultAttackPerSecond, double decayPerSecond = DefaultDecayPerSecond)
+    {
+        var rate = target > current ? attackPerSecond : decayPerSecond;
+        var blend = 1 - Math.Exp(-rate * Math.Max(0, seconds));
+        var next = current + (target - current) * blend;
+        return (float)Math.Clamp(next, 0, 1);
+    }
+
+    public void Apply(Span<float> values, double seconds,
+        double attackPerSecond = DefaultAttackPerSecond, double decayPerSecond = DefaultDecayPerSecond)
+    {
+        var count = Math.Min(values.Length, _levels.Length);
+        for (var index = 0; index < count; index++)
+        {
+            var target = float.IsNaN(values[index]) ? 0 : Math.Clamp((double)values[index], 0, 1);
+            _levels[index] = Smooth(_levels[index], target, seconds, attackPerSecond, decayPerSecond);
+            values[index] = _levels[index];
+        }
+    }
+
+    public void Relax(Span<float> values, double seconds, double decayPerSecond = DefaultDecayPerSecond)
+    {
+        var count = Math.Min(values.Length, _levels.Length);
+        for (var index = 0; index < count; index++)
+        {
+            _levels[index] = Smooth(_levels[index], 0, seconds, decayPerSecond, decayPerSecond);
+            values[index] = _levels[index];
+        }
+    }
+
+    public bool IsSilent(ReadOnlySpan<float> values)
+    {
+        var count = Math.Min(values.Length, _levels.Length);
+        for (var index = 0; index < count; index++)
+        {
+            if (_levels[index] > Floor)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
