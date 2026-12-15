@@ -64,6 +64,7 @@ Arquivos do app:
 - A página principal hospeda o widget visível (`single_active: 'false'`). Um segundo widget oculto e preguiçoso é usado só para `probe` (ler metadados e faixas de playlists sem interromper a reprodução atual).
 - Cada carga tem um `requestId`; enquanto uma nova carga está em andamento, eventos da carga anterior são ignorados pelo app, evitando que a interface mostre uma faixa diferente da que o widget está tocando.
 - `GlassCloud\Models\PlayQueue.cs` implementa a fila, o histórico do shuffle e os modos de repetição; `GlassCloud\Services\LinkValidator.cs` valida e normaliza links; `GlassCloud\Services\SettingsStore.cs` lê/grava o JSON com tolerância a arquivo ausente ou corrompido.
+- `GlassCloud\Services\ArtworkUrl.cs` troca as URLs de capa/avatar do CDN do SoundCloud (`-large`, 100x100) pela versão `-t500x500`, e as imagens são decodificadas em 512 px e renderizadas com `BitmapScalingMode=HighQuality`.
 - `GlassCloud\MainWindow.xaml(.cs)` contém a janela, a animação de entrada/saída, o Acrylic via `DwmSetWindowAttribute`, a ponte com o `WidgetPlayer` e a restauração/salvamento das preferências.
 
 ## O que foi verificado de fato
@@ -77,7 +78,7 @@ Verificado ao vivo no Windows (capturas de tela e inspeção do `settings.json`)
 - Persistência: `settings.json` gravado durante o uso e ao fechar; ao reabrir, fila de 5 faixas, faixa atual, volume, widget visível/oculto e brilho ambiente foram restaurados corretamente.
 - Ocultar o widget preserva o layout e a reprodução; mostrar de novo exibe o widget e o play funciona.
 
-Testes automatizados: 28 testes xUnit passando (`LinkValidator`, `PlayQueue`, `SettingsStore`).
+Testes automatizados: 38 testes xUnit passando (`LinkValidator`, `PlayQueue`, `SettingsStore`, `ArtworkUrl`).
 
 Não verificado / fora do escopo atual:
 
@@ -97,5 +98,5 @@ Não verificado / fora do escopo atual:
 ## Estrutura
 
 - `GlassCloud/` — app WPF (`App.xaml`, `MainWindow.xaml`, modelos e serviços).
-- `GlassCloud.Tests/` — testes xUnit da lógica pura (`LinkValidatorTests`, `PlayQueueTests`, `SettingsStoreTests`).
+- `GlassCloud.Tests/` — testes xUnit da lógica pura (`LinkValidatorTests`, `PlayQueueTests`, `SettingsStoreTests`, `ArtworkUrlTests`).
 - `GlassCloud.sln` — solução com os dois projetos.

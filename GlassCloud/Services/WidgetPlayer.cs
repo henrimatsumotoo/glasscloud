@@ -249,7 +249,7 @@ public sealed class WidgetPlayer : IDisposable
         Id = ReadString(json, "id"),
         Title = ReadString(json, "title"),
         Artist = ReadString(json, "artist"),
-        ArtUrl = ReadString(json, "artworkUrl"),
+        ArtUrl = ArtworkUrl.Upgrade(ReadString(json, "artworkUrl")),
         PermalinkUrl = ReadString(json, "permalinkUrl"),
         DurationMs = (long)ReadDouble(json, "durationMs")
     };

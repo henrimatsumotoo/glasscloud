@@ -430,7 +430,8 @@ public partial class MainWindow : Window
 
     private void UpdateArtwork(string artworkUrl)
     {
-        if (string.IsNullOrWhiteSpace(artworkUrl) || !Uri.TryCreate(artworkUrl, UriKind.Absolute, out var uri))
+        var candidate = ArtworkUrl.Upgrade(artworkUrl);
+        if (string.IsNullOrWhiteSpace(candidate) || !Uri.TryCreate(candidate, UriKind.Absolute, out var uri))
         {
             CurrentArtworkImage.Source = null;
             AmbientImage.Source = null;
@@ -444,6 +445,7 @@ public partial class MainWindow : Window
             image.BeginInit();
             image.UriSource = uri;
             image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 512;
             image.EndInit();
             CurrentArtworkImage.Source = image;
             AmbientImage.Source = image;

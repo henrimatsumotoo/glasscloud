@@ -30,7 +30,8 @@
                 <DropShadowEffect Color="#000000" BlurRadius="32" ShadowDepth="8" Opacity="0.38" />
             </Border.Effect>
             <Grid ClipToBounds="True">
-                <Image x:Name="AmbientImage" Stretch="UniformToFill" Opacity="0.24">
+                <Image x:Name="AmbientImage" Stretch="UniformToFill" Opacity="0.24"
+                       RenderOptions.BitmapScalingMode="HighQuality">
                     <Image.Effect>
                         <BlurEffect Radius="75" />
                     </Image.Effect>
@@ -242,7 +243,8 @@
                                                 <DropShadowEffect Color="#8070C5" BlurRadius="32" ShadowDepth="8" Opacity="0.28" />
                                             </Border.Effect>
                                             <Grid>
-                                                <Image x:Name="CurrentArtworkImage" Stretch="UniformToFill" />
+                                                <Image x:Name="CurrentArtworkImage" Stretch="UniformToFill"
+                                                       RenderOptions.BitmapScalingMode="HighQuality" />
                                                 <TextBlock x:Name="CoverFallbackIcon" Text="&#xEC4F;" FontFamily="{StaticResource IconFont}"
                                                            FontSize="66" Opacity="0.7" HorizontalAlignment="Center"
                                                            VerticalAlignment="Center" />
