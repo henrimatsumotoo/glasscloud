@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -17,6 +17,9 @@ namespace GlassCloud;
 
 public partial class MainWindow : Window
 {
+    private const double PreviousRestartThresholdMs = 3000;
+
+    private readonly PlayQueue _queue = new();
     private readonly DispatcherTimer _queueScrollTimer;
     private readonly DispatcherTimer _progressTimer;
     private readonly WidgetPlayer _player;
@@ -27,21 +30,20 @@ public partial class MainWindow : Window
     private DateTimeOffset _lastProgressAt = DateTimeOffset.UtcNow;
     private bool _isPlaying;
     private bool _syncingProgress;
+    private bool _userSeeking;
     private bool _entered;
     private bool _closingAnimation;
     private bool _allowClose;
-
-    public ObservableCollection<Track> QueueItems { get; } = new();
+    private bool _importing;
+    private int _playId;
+    private int _activeRequestId = -1;
+    private Track? _loadedTrack;
 
     public MainWindow()
     {
         InitializeComponent();
-        DataContext = this;
-
-        QueueItems.Add(new Track { Id = "demo-1", Title = "Midnight Colors", Artist = "GlassCloud Demo" });
-        QueueItems.Add(new Track { Id = "demo-2", Title = "Soft Focus", Artist = "Imaginary Skies" });
-        QueueItems.Add(new Track { Id = "demo-3", Title = "After the Rain", Artist = "North Window" });
-        QueueList.SelectedIndex = 0;
+        QueueList.ItemsSource = _queue.Items;
+        _queue.Items.CollectionChanged += QueueItems_CollectionChanged;
 
         _queueScrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _queueScrollTimer.Tick += QueueScrollTimer_Tick;
@@ -56,6 +58,25 @@ public partial class MainWindow : Window
         _player.SoundChanged += Player_SoundChanged;
         _player.ErrorOccurred += Player_ErrorOccurred;
         VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
+
+        ProgressSlider.AddHandler(PreviewMouseLeftButtonDownEvent,
+            new MouseButtonEventHandler(ProgressSlider_PreviewMouseLeftButtonDown), handledEventsToo: true);
+        ProgressSlider.AddHandler(PreviewMouseMoveEvent,
+            new MouseEventHandler(ProgressSlider_PreviewMouseMove), handledEventsToo: true);
+        ProgressSlider.AddHandler(PreviewMouseLeftButtonUpEvent,
+            new MouseButtonEventHandler(ProgressSlider_PreviewMouseLeftButtonUp), handledEventsToo: true);
+        ProgressSlider.AddHandler(LostMouseCaptureEvent,
+            new MouseEventHandler(ProgressSlider_LostMouseCapture), handledEventsToo: true);
+        VolumeSlider.AddHandler(PreviewMouseLeftButtonDownEvent,
+            new MouseButtonEventHandler(VolumeSlider_PreviewMouseLeftButtonDown), handledEventsToo: true);
+        VolumeSlider.AddHandler(PreviewMouseMoveEvent,
+            new MouseEventHandler(VolumeSlider_PreviewMouseMove), handledEventsToo: true);
+        VolumeSlider.AddHandler(PreviewMouseLeftButtonUpEvent,
+            new MouseButtonEventHandler(VolumeSlider_PreviewMouseLeftButtonUp), handledEventsToo: true);
+
+        ApplyRepeatVisual();
+        ApplyShuffleVisual();
+        UpdateQueueSummary();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -113,7 +134,7 @@ public partial class MainWindow : Window
         {
             await _player.InitializeAsync();
             await _player.SetVolumeAsync(VolumeSlider.Value);
-            StatusText.Text = "Pronto — pressione play para ouvir o link fixo.";
+            StatusText.Text = "Pronto. Cole um link do SoundCloud para começar.";
         }
         catch (Exception exception)
         {
@@ -177,16 +198,62 @@ public partial class MainWindow : Window
             if (_isPlaying)
             {
                 await _player.PauseAsync();
+                return;
             }
-            else
+
+            var track = _loadedTrack ?? _queue.Current ?? _queue.Select(0);
+            if (track is null)
             {
-                await _player.PlayAsync();
+                StatusText.Text = "Cole um link do SoundCloud para começar.";
+                return;
+            }
+
+            if (!ReferenceEquals(track, _loadedTrack))
+            {
+                await PlayTrackAsync(track, autoPlay: true);
+                return;
+            }
+
+            await _player.PlayAsync();
+        }
+        catch (Exception exception)
+        {
+            ShowPlaybackError(exception);
+        }
+    }
+
+    private async Task PlayTrackAsync(Track track, bool autoPlay)
+    {
+        var playId = ++_playId;
+        try
+        {
+            var requestId = await _player.LoadAsync(track.PermalinkUrl, autoPlay);
+            if (playId != _playId)
+            {
+                return;
+            }
+
+            _activeRequestId = requestId;
+            _loadedTrack = track;
+            ShowTrack(track);
+            _latestPositionMs = 0;
+            _lastProgressAt = DateTimeOffset.UtcNow;
+            _durationMs = track.DurationMs;
+            UpdateProgress(0);
+            SetPlaying(autoPlay);
+            QueueList.SelectedItem = track;
+            QueueList.ScrollIntoView(track);
+            if (!autoPlay)
+            {
+                StatusText.Text = "Pronta para tocar. Pressione play.";
             }
         }
         catch (Exception exception)
         {
-            StatusText.Text = "O controle de reprodução não está disponível agora.";
-            StatusText.ToolTip = exception.Message;
+            if (playId == _playId)
+            {
+                ShowPlaybackError(exception);
+            }
         }
     }
 
@@ -217,18 +284,34 @@ public partial class MainWindow : Window
 
     private void Player_SoundChanged(object? sender, WidgetEventArgs<Track> e)
     {
-        CurrentTitleText.Text = e.Value.Title;
-        CurrentArtistText.Text = e.Value.Artist;
-        _durationMs = e.Value.DurationMs;
+        if (e.RequestId != _activeRequestId)
+        {
+            return;
+        }
+
+        _loadedTrack = e.Value;
+        ShowTrack(e.Value);
+    }
+
+    private void ShowTrack(Track track)
+    {
+        CurrentTitleText.Text = string.IsNullOrWhiteSpace(track.Title) ? "Faixa sem título" : track.Title;
+        CurrentArtistText.Text = string.IsNullOrWhiteSpace(track.Artist) ? "Artista não informado" : track.Artist;
+        _durationMs = track.DurationMs;
         DurationText.Text = FormatTime(_durationMs);
-        AttributionLink.NavigateUri = Uri.TryCreate(e.Value.PermalinkUrl, UriKind.Absolute, out var uri)
+        AttributionLink.NavigateUri = Uri.TryCreate(track.PermalinkUrl, UriKind.Absolute, out var uri)
             ? uri
             : null;
-        UpdateArtwork(e.Value.ArtUrl);
+        UpdateArtwork(track.ArtUrl);
     }
 
     private void Player_StateChanged(object? sender, WidgetEventArgs<WidgetState> e)
     {
+        if (e.RequestId != _activeRequestId)
+        {
+            return;
+        }
+
         _latestPositionMs = e.Value.PositionMs;
         if (e.Value.DurationMs > 0)
         {
@@ -237,20 +320,61 @@ public partial class MainWindow : Window
 
         _lastProgressAt = DateTimeOffset.UtcNow;
         SetPlaying(e.Value.Playing);
-        UpdateProgress(_latestPositionMs);
+        if (!_userSeeking)
+        {
+            UpdateProgress(_latestPositionMs);
+        }
     }
 
-    private void Player_Finished(object? sender, int requestId)
+    private async void Player_Finished(object? sender, int requestId)
     {
-        SetPlaying(false);
-        StatusText.Text = "Faixa concluída.";
+        if (requestId != _activeRequestId)
+        {
+            return;
+        }
+
+        await AdvanceAfterFinishAsync();
+    }
+
+    private async Task AdvanceAfterFinishAsync()
+    {
+        try
+        {
+            if (_queue.Repeat == RepeatMode.One)
+            {
+                _latestPositionMs = 0;
+                _lastProgressAt = DateTimeOffset.UtcNow;
+                UpdateProgress(0);
+                await _player.SeekAsync(0);
+                await _player.PlayAsync();
+                return;
+            }
+
+            var next = _queue.Next(fromFinish: true);
+            if (next is null)
+            {
+                SetPlaying(false);
+                _latestPositionMs = _durationMs;
+                UpdateProgress(_durationMs);
+                StatusText.Text = "Fim da fila. Cole outro link ou ligue o repeat.";
+                return;
+            }
+
+            await PlayTrackAsync(next, autoPlay: true);
+        }
+        catch (Exception exception)
+        {
+            ShowPlaybackError(exception);
+        }
     }
 
     private void Player_ErrorOccurred(object? sender, string message)
     {
         SetPlaying(false);
-        StatusText.Text = "Faixa privada, bloqueada ou indisponível no SoundCloud.";
-        StatusText.ToolTip = message;
+        StatusText.Text = string.IsNullOrWhiteSpace(message)
+            ? "Faixa privada, bloqueada ou indisponível no SoundCloud."
+            : message;
+        StatusText.ToolTip = null;
     }
 
     private void SetPlaying(bool playing)
@@ -264,6 +388,16 @@ public partial class MainWindow : Window
         PlayButtonIcon.Text = playing ? "\uE769" : "\uE768";
         PlayButtonIcon.Margin = new Thickness(playing ? 0 : 3, 0, 0, 0);
         AnimateCover(playing);
+        if (playing)
+        {
+            StatusText.Text = "Tocando pelo widget oficial do SoundCloud.";
+            StatusText.ToolTip = null;
+        }
+        else if (_loadedTrack is not null)
+        {
+            StatusText.Text = "Pausado.";
+            StatusText.ToolTip = null;
+        }
     }
 
     private void UpdateArtwork(string artworkUrl)
@@ -283,7 +417,6 @@ public partial class MainWindow : Window
             image.UriSource = uri;
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.EndInit();
-            image.Freeze();
             CurrentArtworkImage.Source = image;
             AmbientImage.Source = image;
             CoverFallbackIcon.Visibility = Visibility.Collapsed;
@@ -298,7 +431,7 @@ public partial class MainWindow : Window
 
     private void ProgressTimer_Tick(object? sender, EventArgs e)
     {
-        if (!_isPlaying)
+        if (!_isPlaying || _userSeeking)
         {
             return;
         }
@@ -329,13 +462,68 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void ProgressSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) =>
+    private void ProgressSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_durationMs <= 0)
+        {
+            return;
+        }
+
+        _userSeeking = true;
+        ProgressSlider.CaptureMouse();
+        ProgressSlider.Focus();
+        UpdateSeekPreview(e.GetPosition(ProgressSlider));
+        e.Handled = true;
+    }
+
+    private void ProgressSlider_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_userSeeking || e.LeftButton != MouseButtonState.Pressed)
+        {
+            return;
+        }
+
+        UpdateSeekPreview(e.GetPosition(ProgressSlider));
+        e.Handled = true;
+    }
+
+    private async void ProgressSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_userSeeking)
+        {
+            return;
+        }
+
+        _userSeeking = false;
+        ProgressSlider.ReleaseMouseCapture();
+        e.Handled = true;
         await SeekFromSliderAsync();
+    }
+
+    private async void ProgressSlider_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (!_userSeeking)
+        {
+            return;
+        }
+
+        _userSeeking = false;
+        await SeekFromSliderAsync();
+    }
+
+    private void UpdateSeekPreview(Point position)
+    {
+        SetSliderFromPoint(ProgressSlider, position);
+        _latestPositionMs = ProgressSlider.Value;
+        PositionText.Text = FormatTime(_latestPositionMs);
+    }
 
     private async void ProgressSlider_KeyUp(object sender, KeyEventArgs e)
     {
         if (e.Key is Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
+            _latestPositionMs = ProgressSlider.Value;
+            PositionText.Text = FormatTime(_latestPositionMs);
             await SeekFromSliderAsync();
         }
     }
@@ -352,6 +540,49 @@ public partial class MainWindow : Window
         await _player.SeekAsync(_latestPositionMs);
     }
 
+    private void VolumeSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        VolumeSlider.CaptureMouse();
+        SetSliderFromPoint(VolumeSlider, e.GetPosition(VolumeSlider));
+        e.Handled = true;
+    }
+
+    private void VolumeSlider_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!VolumeSlider.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed)
+        {
+            return;
+        }
+
+        SetSliderFromPoint(VolumeSlider, e.GetPosition(VolumeSlider));
+        e.Handled = true;
+    }
+
+    private void VolumeSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!VolumeSlider.IsMouseCaptured)
+        {
+            return;
+        }
+
+        VolumeSlider.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    private static void SetSliderFromPoint(Slider slider, Point position)
+    {
+        var width = slider.ActualWidth;
+        if (width <= 0)
+        {
+            return;
+        }
+
+        const double thumbSize = 13;
+        var usable = Math.Max(1, width - thumbSize);
+        var ratio = Math.Clamp((position.X - thumbSize / 2) / usable, 0, 1);
+        slider.Value = slider.Minimum + (slider.Maximum - slider.Minimum) * ratio;
+    }
+
     private async void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         VolumeText.Text = ((int)VolumeSlider.Value).ToString();
@@ -359,42 +590,323 @@ public partial class MainWindow : Window
         {
             await _player.SetVolumeAsync(VolumeSlider.Value);
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             StatusText.Text = "Não foi possível ajustar o volume do widget.";
-            StatusText.ToolTip = exception.Message;
         }
     }
 
-    private static string FormatTime(double milliseconds)
+    private async void PreviousButton_Click(object sender, RoutedEventArgs e)
     {
-        var time = TimeSpan.FromMilliseconds(Math.Max(0, milliseconds));
-        return time.TotalHours >= 1
-            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
-            : $"{time.Minutes}:{time.Seconds:00}";
+        try
+        {
+            if (_loadedTrack is not null && _latestPositionMs > PreviousRestartThresholdMs)
+            {
+                _latestPositionMs = 0;
+                _lastProgressAt = DateTimeOffset.UtcNow;
+                UpdateProgress(0);
+                await _player.SeekAsync(0);
+                return;
+            }
+
+            var previous = _queue.Previous();
+            if (previous is null)
+            {
+                await _player.SeekAsync(0);
+                return;
+            }
+
+            await PlayTrackAsync(previous, autoPlay: _isPlaying);
+        }
+        catch (Exception exception)
+        {
+            ShowPlaybackError(exception);
+        }
     }
 
-    private void PreviousButton_Click(object sender, RoutedEventArgs e) =>
-        StatusText.Text = "Os controles da fila serão conectados na fase 3.";
+    private async void NextButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var next = _queue.Next();
+            if (next is null)
+            {
+                StatusText.Text = "Fim da fila. Cole outro link ou ligue o repeat.";
+                SetPlaying(false);
+                return;
+            }
 
-    private void NextButton_Click(object sender, RoutedEventArgs e) =>
-        StatusText.Text = "Os controles da fila serão conectados na fase 3.";
+            await PlayTrackAsync(next, autoPlay: _isPlaying);
+        }
+        catch (Exception exception)
+        {
+            ShowPlaybackError(exception);
+        }
+    }
+
+    private async void QueueList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (QueueList.SelectedItem is not Track track)
+        {
+            return;
+        }
+
+        var index = _queue.Items.IndexOf(track);
+        var selected = _queue.Select(index);
+        if (selected is null)
+        {
+            return;
+        }
+
+        await PlayTrackAsync(selected, autoPlay: true);
+    }
+
+    private void MoveUpButton_Click(object sender, RoutedEventArgs e) => MoveTrack(sender, -1);
+
+    private void MoveDownButton_Click(object sender, RoutedEventArgs e) => MoveTrack(sender, 1);
+
+    private void MoveTrack(object sender, int offset)
+    {
+        if (sender is not FrameworkElement { DataContext: Track track })
+        {
+            return;
+        }
+
+        var index = _queue.Items.IndexOf(track);
+        if (index < 0)
+        {
+            return;
+        }
+
+        _queue.Move(index, index + offset);
+    }
+
+    private async void RemoveTrackButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: Track track })
+        {
+            return;
+        }
+
+        var index = _queue.Items.IndexOf(track);
+        if (index < 0)
+        {
+            return;
+        }
+
+        var wasCurrent = ReferenceEquals(_queue.Current, track);
+        if (!_queue.RemoveAt(index))
+        {
+            return;
+        }
+
+        UpdateQueueSummary();
+        if (!wasCurrent)
+        {
+            return;
+        }
+
+        try
+        {
+            _playId++;
+            _activeRequestId = -1;
+            await _player.PauseAsync();
+            var next = _queue.Current;
+            if (next is null)
+            {
+                ResetNowPlaying();
+                StatusText.Text = "Fila vazia.";
+            }
+            else
+            {
+                await PlayTrackAsync(next, autoPlay: false);
+            }
+        }
+        catch (Exception exception)
+        {
+            ShowPlaybackError(exception);
+        }
+    }
+
+    private async void ClearQueueButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_queue.IsEmpty)
+        {
+            return;
+        }
+
+        _playId++;
+        _queue.Clear();
+        UpdateQueueSummary();
+        try
+        {
+            await _player.PauseAsync();
+        }
+        catch (Exception)
+        {
+            // O widget pode não estar inicializado; limpar a fila continua válido.
+        }
+
+        ResetNowPlaying();
+        StatusText.Text = "Fila limpa.";
+    }
+
+    private void ResetNowPlaying()
+    {
+        _loadedTrack = null;
+        _activeRequestId = -1;
+        _latestPositionMs = 0;
+        _durationMs = 0;
+        SetPlaying(false);
+        UpdateProgress(0);
+        CurrentTitleText.Text = "Nada tocando ainda";
+        CurrentArtistText.Text = "Cole um link para começar";
+        AttributionLink.NavigateUri = null;
+        CurrentArtworkImage.Source = null;
+        AmbientImage.Source = null;
+        CoverFallbackIcon.Visibility = Visibility.Visible;
+    }
+
+    private void ShuffleButton_Click(object sender, RoutedEventArgs e)
+    {
+        _queue.Shuffle = !_queue.Shuffle;
+        ApplyShuffleVisual();
+    }
+
+    private void ApplyShuffleVisual()
+    {
+        ShuffleButton.Foreground = (Brush)FindResource(_queue.Shuffle ? "AccentBrush" : "MutedTextBrush");
+        ShuffleButton.Background = _queue.Shuffle
+            ? new SolidColorBrush(Color.FromArgb(0x30, 0xB8, 0xA5, 0xFF))
+            : Brushes.Transparent;
+        ShuffleButton.ToolTip = _queue.Shuffle ? "Ordem aleatória: ligada" : "Ordem aleatória: desligada";
+    }
+
+    private void RepeatButton_Click(object sender, RoutedEventArgs e)
+    {
+        _queue.Repeat = _queue.Repeat switch
+        {
+            RepeatMode.Off => RepeatMode.All,
+            RepeatMode.All => RepeatMode.One,
+            _ => RepeatMode.Off
+        };
+        ApplyRepeatVisual();
+    }
+
+    private void ApplyRepeatVisual()
+    {
+        var enabled = _queue.Repeat != RepeatMode.Off;
+        RepeatButton.Content = _queue.Repeat == RepeatMode.One ? "\uE8ED" : "\uE8EE";
+        RepeatButton.Foreground = (Brush)FindResource(enabled ? "AccentBrush" : "MutedTextBrush");
+        RepeatButton.Background = enabled
+            ? new SolidColorBrush(Color.FromArgb(0x30, 0xB8, 0xA5, 0xFF))
+            : Brushes.Transparent;
+        RepeatButton.ToolTip = _queue.Repeat switch
+        {
+            RepeatMode.Off => "Repetir: desligado",
+            RepeatMode.All => "Repetir: fila inteira",
+            _ => "Repetir: faixa atual"
+        };
+    }
+
+    private void QueueItems_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateQueueSummary();
+
+    private void UpdateQueueSummary()
+    {
+        QueueCountText.Text = _queue.Items.Count == 1 ? "1 faixa" : $"{_queue.Items.Count} faixas";
+        QueueEmptyText.Visibility = _queue.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void LinkInput_TextChanged(object sender, TextChangedEventArgs e) =>
         LinkHint.Visibility = string.IsNullOrWhiteSpace(LinkInput.Text) ? Visibility.Visible : Visibility.Collapsed;
 
     private void LinkInput_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter)
+        if (e.Key != Key.Enter)
         {
-            e.Handled = true;
-            ShowPendingImportMessage();
+            return;
         }
+
+        e.Handled = true;
+        _ = ImportLinkAsync();
     }
 
-    private void AddLinkButton_Click(object sender, RoutedEventArgs e) => ShowPendingImportMessage();
+    private async void AddLinkButton_Click(object sender, RoutedEventArgs e) => await ImportLinkAsync();
 
-    private void ShowPendingImportMessage() => StatusText.Text = "A importação de links será conectada na fase 3.";
+    private async Task ImportLinkAsync()
+    {
+        if (_importing)
+        {
+            return;
+        }
+
+        var validation = LinkValidator.Validate(LinkInput.Text);
+        if (!validation.IsValid)
+        {
+            StatusText.Text = validation.Error ?? "Link inválido.";
+            StatusText.ToolTip = null;
+            return;
+        }
+
+        _importing = true;
+        LinkInput.IsEnabled = false;
+        StatusText.Text = validation.IsPlaylist
+            ? "Lendo as faixas da playlist no SoundCloud…"
+            : "Lendo o link no SoundCloud…";
+        StatusText.ToolTip = null;
+
+        try
+        {
+            var tracks = await _player.ProbeAsync(validation.NormalizedUrl);
+            var firstIndex = _queue.Items.Count;
+            var added = 0;
+            foreach (var track in tracks)
+            {
+                if (string.IsNullOrWhiteSpace(track.PermalinkUrl))
+                {
+                    continue;
+                }
+
+                _queue.Add(track);
+                added++;
+            }
+
+            if (added == 0)
+            {
+                StatusText.Text = "Nenhuma faixa tocável foi encontrada nesse link.";
+                return;
+            }
+
+            LinkInput.Clear();
+            StatusText.Text = added == 1
+                ? "Faixa adicionada à fila."
+                : $"{added} faixas adicionadas à fila.";
+
+            if (_queue.Current is null)
+            {
+                var first = _queue.Select(firstIndex);
+                if (first is not null)
+                {
+                    await PlayTrackAsync(first, autoPlay: false);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is WidgetProbeException or TimeoutException)
+        {
+            StatusText.Text = exception.Message;
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = "Não foi possível adicionar esse link agora. Tente novamente.";
+            StatusText.ToolTip = exception.Message;
+        }
+        finally
+        {
+            _importing = false;
+            LinkInput.IsEnabled = true;
+            LinkInput.Focus();
+        }
+    }
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e) =>
         SettingsPanel.Visibility = SettingsPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
@@ -405,12 +917,21 @@ public partial class MainWindow : Window
     {
         if (AttributionLink.NavigateUri is null)
         {
-            StatusText.Text = "O link da faixa aparecerá quando a reprodução estiver conectada.";
+            StatusText.Text = "Toque uma faixa para abrir o link dela no SoundCloud.";
             return;
         }
 
         Process.Start(new ProcessStartInfo(AttributionLink.NavigateUri.AbsoluteUri) { UseShellExecute = true });
         e.Handled = true;
+    }
+
+    private void ShowPlaybackError(Exception exception)
+    {
+        SetPlaying(false);
+        StatusText.Text = exception is WidgetProbeException or TimeoutException
+            ? exception.Message
+            : "Não foi possível falar com o SoundCloud agora. Tente novamente.";
+        StatusText.ToolTip = exception.Message;
     }
 
     private void QueueList_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -449,6 +970,19 @@ public partial class MainWindow : Window
             _queueScrollViewer.ScrollToVerticalOffset(_scrollDestination);
             _queueScrollTimer.Stop();
         }
+    }
+
+    private static string FormatTime(double milliseconds)
+    {
+        if (milliseconds <= 0 || double.IsNaN(milliseconds))
+        {
+            return "0:00";
+        }
+
+        var time = TimeSpan.FromSeconds(Math.Round(milliseconds / 1000));
+        return time.TotalHours >= 1
+            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{time.Minutes}:{time.Seconds:00}";
     }
 
     private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject

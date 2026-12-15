@@ -8,10 +8,15 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace GlassCloud.Services;
 
+/// <summary>
+/// Ponte com o widget oficial do SoundCloud dentro de um WebView2.
+/// Só conversa com o widget; nunca baixa, extrai ou grava áudio.
+/// </summary>
 public sealed class WidgetPlayer : IDisposable
 {
     private readonly WebView2 _webView;
     private readonly SemaphoreSlim _initializationLock = new(1, 1);
+    private readonly Dictionary<int, TaskCompletionSource<IReadOnlyList<Track>>> _pendingProbes = new();
     private TaskCompletionSource _bridgeReady = NewCompletionSource();
     private bool _initialized;
     private bool _disposed;
@@ -26,7 +31,6 @@ public sealed class WidgetPlayer : IDisposable
     public event EventHandler<WidgetEventArgs<WidgetState>>? StateChanged;
     public event EventHandler<int>? Finished;
     public event EventHandler<WidgetEventArgs<Track>>? SoundChanged;
-    public event EventHandler<WidgetEventArgs<IReadOnlyList<Track>>>? SoundsLoaded;
     public event EventHandler<string>? ErrorOccurred;
 
     public async Task InitializeAsync()
@@ -64,7 +68,7 @@ public sealed class WidgetPlayer : IDisposable
             _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
             _webView.Source = new Uri("https://glass.local/player.html");
 
-            await _bridgeReady.Task.WaitAsync(TimeSpan.FromSeconds(35));
+            await _bridgeReady.Task.WaitAsync(TimeSpan.FromSeconds(25));
             _initialized = true;
         }
         catch (Exception exception)
@@ -85,6 +89,42 @@ public sealed class WidgetPlayer : IDisposable
         return requestId;
     }
 
+    /// <summary>
+    /// Carrega um link num widget invisível só para ler as faixas (getSounds),
+    /// sem interromper a reprodução atual.
+    /// </summary>
+    public async Task<IReadOnlyList<Track>> ProbeAsync(string url)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await InitializeAsync();
+
+        var requestId = Interlocked.Increment(ref _requestId);
+        var completion = new TaskCompletionSource<IReadOnlyList<Track>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_pendingProbes)
+        {
+            _pendingProbes[requestId] = completion;
+        }
+
+        try
+        {
+            await SendAsync(new WidgetCommand("probe", url, RequestId: requestId));
+            return await completion.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException(
+                "O SoundCloud demorou para responder. Verifique sua conexão e tente novamente.");
+        }
+        finally
+        {
+            lock (_pendingProbes)
+            {
+                _pendingProbes.Remove(requestId);
+            }
+        }
+    }
+
     public Task PlayAsync() => SendAsync(new WidgetCommand("play"));
 
     public Task PauseAsync() => SendAsync(new WidgetCommand("pause"));
@@ -102,14 +142,15 @@ public sealed class WidgetPlayer : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await InitializeAsync();
+        var json = JsonSerializer.Serialize(command);
         if (!System.Windows.Application.Current.Dispatcher.CheckAccess())
         {
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
-                _webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(command)));
+                _webView.CoreWebView2.PostWebMessageAsJson(json));
             return;
         }
 
-        _webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(command));
+        _webView.CoreWebView2.PostWebMessageAsJson(json);
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -141,16 +182,18 @@ public sealed class WidgetPlayer : IDisposable
                     SoundChanged?.Invoke(this, new WidgetEventArgs<Track>(requestId, ReadTrack(root)));
                     break;
                 case "sounds":
-                    var tracks = root.GetProperty("items").EnumerateArray().Select(ReadTrack).ToArray();
-                    SoundsLoaded?.Invoke(this, new WidgetEventArgs<IReadOnlyList<Track>>(requestId, tracks));
+                    CompleteProbe(root, requestId);
                     break;
                 case "error":
                     var message = root.TryGetProperty("message", out var error)
                         ? error.GetString()
                         : "O widget não conseguiu carregar este conteúdo.";
-                    ErrorOccurred?.Invoke(this, string.IsNullOrWhiteSpace(message)
-                        ? "O widget não conseguiu carregar este conteúdo."
-                        : message);
+                    if (!TryFailProbe(requestId, message))
+                    {
+                        ErrorOccurred?.Invoke(this, string.IsNullOrWhiteSpace(message)
+                            ? "O widget não conseguiu carregar este conteúdo."
+                            : message);
+                    }
                     break;
             }
         }
@@ -158,6 +201,47 @@ public sealed class WidgetPlayer : IDisposable
         {
             ErrorOccurred?.Invoke(this, $"Resposta inválida do widget: {exception.Message}");
         }
+    }
+
+    private void CompleteProbe(JsonElement root, int requestId)
+    {
+        TaskCompletionSource<IReadOnlyList<Track>>? completion;
+        lock (_pendingProbes)
+        {
+            if (!_pendingProbes.Remove(requestId, out completion))
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            var tracks = root.GetProperty("items").EnumerateArray().Select(ReadTrack).ToArray();
+            completion.TrySetResult(tracks);
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        {
+            completion.TrySetException(new WidgetProbeException(
+                "O SoundCloud devolveu uma resposta inesperada para esse link."));
+        }
+    }
+
+    private bool TryFailProbe(int requestId, string? message)
+    {
+        TaskCompletionSource<IReadOnlyList<Track>>? completion;
+        lock (_pendingProbes)
+        {
+            if (!_pendingProbes.Remove(requestId, out completion))
+            {
+                return false;
+            }
+        }
+
+        completion.TrySetException(new WidgetProbeException(
+            string.IsNullOrWhiteSpace(message)
+                ? "Faixa privada, bloqueada ou indisponível no SoundCloud."
+                : message));
+        return true;
     }
 
     private static Track ReadTrack(JsonElement json) => new()
@@ -191,6 +275,16 @@ public sealed class WidgetPlayer : IDisposable
             _webView.CoreWebView2.WebMessageReceived -= OnWebMessageReceived;
         }
 
+        lock (_pendingProbes)
+        {
+            foreach (var pending in _pendingProbes.Values)
+            {
+                pending.TrySetException(new ObjectDisposedException(nameof(WidgetPlayer)));
+            }
+
+            _pendingProbes.Clear();
+        }
+
         _initializationLock.Dispose();
         _webView.Dispose();
     }
@@ -214,29 +308,57 @@ public sealed class WidgetPlayer : IDisposable
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <style>
             html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #11141d; }
-            iframe { display: block; width: 100%; height: 100%; border: 0; }
+            #soundcloud-widget { display: block; width: 100%; height: 100%; border: 0; }
+            #import-host { position: absolute; left: -10000px; top: 0; width: 320px; height: 200px; }
+            #import-host iframe { width: 320px; height: 200px; border: 0; }
           </style>
           <script src="https://w.soundcloud.com/player/api.js"></script>
         </head>
         <body>
           <iframe id="soundcloud-widget" allow="autoplay" title="Player oficial do SoundCloud"></iframe>
+          <div id="import-host"></div>
           <script>
             (() => {
               'use strict';
-              const initialUrl = 'https://soundcloud.com/forss/flickermood';
-              const iframe = document.getElementById('soundcloud-widget');
+
+              const playbackFrame = document.getElementById('soundcloud-widget');
+              const importHost = document.getElementById('import-host');
+
+              let playbackWidget = null;
+              let importWidget = null;
+              let importReady = false;
+              let pendingProbe = null;
+              let probeInFlight = false;
+
               let activeRequestId = 0;
-              let activeUrl = initialUrl;
+              let activeUrl = '';
               let currentVolume = 70;
               let lastSound = null;
               let lastPosition = 0;
               let lastPlaying = false;
-              let shouldPlay = false;
+              let pendingLoad = null;
+              let readyHandledFor = -1;
 
-              function post(type, payload = {}) {
-                if (window.chrome && window.chrome.webview) {
-                  window.chrome.webview.postMessage(Object.assign({ type, requestId: activeRequestId }, payload));
-                }
+              const baseOptions = {
+                auto_play: false,
+                buying: false,
+                sharing: false,
+                download: false,
+                show_artwork: true,
+                show_user: true,
+                show_comments: false,
+                show_reposts: false,
+                show_teaser: false,
+                visual: false,
+                single_active: false
+              };
+
+              function post(type, payload, requestId) {
+                if (!window.chrome || !window.chrome.webview) return;
+                const message = Object.assign(
+                  { type, requestId: requestId === undefined ? activeRequestId : requestId },
+                  payload || {});
+                window.chrome.webview.postMessage(message);
               }
 
               function normalizeSound(sound) {
@@ -245,7 +367,7 @@ public sealed class WidgetPlayer : IDisposable
                   id: String(sound.id || sound.permalink_url || sound.title || ''),
                   title: sound.title || 'Faixa sem título',
                   artist: (sound.user && sound.user.username) || 'Artista não informado',
-                  artworkUrl: sound.artwork_url || '',
+                  artworkUrl: sound.artwork_url || (sound.user && sound.user.avatar_url) || '',
                   permalinkUrl: sound.permalink_url || '',
                   durationMs: Number(sound.duration) || 0
                 };
@@ -260,135 +382,220 @@ public sealed class WidgetPlayer : IDisposable
 
               function emitState(playing, positionMs) {
                 post('state', {
-                  playing,
+                  playing: Boolean(playing),
                   positionMs: Math.max(0, Number(positionMs) || 0),
                   durationMs: lastSound ? lastSound.durationMs : 0
                 });
               }
 
-              function reportError(message) {
-                post('error', { message: message || 'Faixa privada, bloqueada ou indisponível no SoundCloud.' });
+              function reportError(message, requestId) {
+                post('error', {
+                  message: message || 'Faixa privada, bloqueada ou indisponível no SoundCloud.'
+                }, requestId);
               }
 
-              if (typeof SC === 'undefined' || !SC.Widget) {
-                reportError('Não foi possível carregar a API oficial do SoundCloud. Verifique sua conexão.');
-                return;
-              }
-
-              const parameters = new URLSearchParams({
-                url: initialUrl,
-                auto_play: 'false',
-                buying: 'false',
-                sharing: 'false',
-                download: 'false',
-                show_artwork: 'true',
-                show_user: 'true',
-                show_comments: 'false',
-                show_reposts: 'false',
-                show_teaser: 'false',
-                visual: 'false',
-                single_active: 'false'
-              });
-              iframe.src = 'https://w.soundcloud.com/player/?' + parameters.toString();
-              const widget = SC.Widget(iframe);
-
-              widget.bind(SC.Widget.Events.READY, () => {
-                const requestId = activeRequestId;
-                widget.setVolume(currentVolume);
-                widget.getCurrentSound(sound => {
-                  if (requestId !== activeRequestId) return;
-                  emitSound(sound);
-                  emitState(false, 0);
+              function playerUrl(url, autoPlay) {
+                const parameters = new URLSearchParams({
+                  url: url,
+                  auto_play: autoPlay ? 'true' : 'false',
+                  buying: 'false',
+                  sharing: 'false',
+                  download: 'false',
+                  show_artwork: 'true',
+                  show_user: 'true',
+                  show_comments: 'false',
+                  show_reposts: 'false',
+                  show_teaser: 'false',
+                  visual: 'false',
+                  single_active: 'false'
                 });
-                widget.getSounds(sounds => {
-                  if (requestId !== activeRequestId) return;
-                  post('sounds', {
-                    url: activeUrl,
-                    items: (sounds || []).map(normalizeSound).filter(Boolean)
+                return 'https://w.soundcloud.com/player/?' + parameters.toString();
+              }
+
+              function loadOptions(autoPlay, callback) {
+                return Object.assign({}, baseOptions, {
+                  auto_play: Boolean(autoPlay),
+                  callback: callback
+                });
+              }
+
+              function handleLoadReady() {
+                if (!pendingLoad) return;
+                const load = pendingLoad;
+                if (readyHandledFor === load.requestId) return;
+                readyHandledFor = load.requestId;
+                pendingLoad = null;
+                activeRequestId = load.requestId;
+                activeUrl = load.url;
+                lastSound = null;
+                lastPosition = 0;
+                lastPlaying = false;
+                playbackWidget.setVolume(currentVolume);
+                playbackWidget.getCurrentSound(sound => {
+                  if (activeRequestId !== load.requestId) return;
+                  emitSound(sound);
+                });
+                emitState(false, 0);
+                if (load.autoPlay) {
+                  playbackWidget.play();
+                }
+              }
+
+              function ensurePlaybackWidget(url, autoPlay) {
+                playbackFrame.src = playerUrl(url, autoPlay);
+                playbackWidget = SC.Widget(playbackFrame);
+
+                playbackWidget.bind(SC.Widget.Events.READY, handleLoadReady);
+                playbackWidget.bind(SC.Widget.Events.PLAY, () => {
+                  lastPlaying = true;
+                  playbackWidget.getCurrentSound(sound => {
+                    if (!lastPlaying || pendingLoad) return;
+                    emitSound(sound);
+                    emitState(true, lastPosition);
                   });
                 });
-                post('ready', { url: activeUrl });
-                if (shouldPlay) {
-                  shouldPlay = false;
-                  widget.play();
-                }
-              });
-
-              widget.bind(SC.Widget.Events.PLAY, () => {
-                lastPlaying = true;
-                widget.getCurrentSound(sound => {
-                  emitSound(sound);
+                playbackWidget.bind(SC.Widget.Events.PAUSE, () => {
+                  lastPlaying = false;
+                  if (pendingLoad) return;
+                  playbackWidget.getPosition(position => {
+                    if (pendingLoad) return;
+                    lastPosition = Math.max(0, Number(position) || lastPosition);
+                    emitState(false, lastPosition);
+                  });
+                });
+                playbackWidget.bind(SC.Widget.Events.FINISH, () => {
+                  if (pendingLoad) return;
+                  lastPlaying = false;
+                  if (lastSound) lastPosition = lastSound.durationMs;
+                  emitState(false, lastPosition);
+                  post('finish');
+                });
+                playbackWidget.bind(SC.Widget.Events.SEEK, progress => {
+                  if (pendingLoad) return;
+                  lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
+                  emitState(lastPlaying, lastPosition);
+                });
+                playbackWidget.bind(SC.Widget.Events.PLAY_PROGRESS, progress => {
+                  if (pendingLoad) return;
+                  lastPlaying = true;
+                  lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
                   emitState(true, lastPosition);
                 });
-              });
-              widget.bind(SC.Widget.Events.PAUSE, () => {
-                lastPlaying = false;
-                widget.getPosition(position => {
-                  lastPosition = Math.max(0, Number(position) || lastPosition);
-                  emitState(false, lastPosition);
+                playbackWidget.bind(SC.Widget.Events.ERROR, () => {
+                  if (pendingLoad) {
+                    reportError('Faixa privada, bloqueada ou indisponível no SoundCloud.', pendingLoad.requestId);
+                    pendingLoad = null;
+                    return;
+                  }
+                  reportError();
                 });
-              });
-              widget.bind(SC.Widget.Events.FINISH, () => {
-                lastPlaying = false;
-                if (lastSound) lastPosition = lastSound.durationMs;
-                emitState(false, lastPosition);
-                post('finish');
-              });
-              widget.bind(SC.Widget.Events.SEEK, progress => {
-                lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
-                emitState(lastPlaying, lastPosition);
-              });
-              widget.bind(SC.Widget.Events.PLAY_PROGRESS, progress => {
-                lastPlaying = true;
-                lastPosition = Number(progress.currentPosition) || 0;
-                emitState(true, lastPosition);
-              });
-              widget.bind(SC.Widget.Events.ERROR, () => reportError());
+              }
+
+              function startPlayback(message) {
+                const requestId = Number(message.requestId) || 0;
+                const autoPlay = Boolean(message.autoPlay);
+                pendingLoad = { requestId: requestId, url: message.url, autoPlay: autoPlay };
+                readyHandledFor = -1;
+
+                if (!playbackWidget) {
+                  activeRequestId = requestId;
+                  ensurePlaybackWidget(message.url, autoPlay);
+                  return;
+                }
+
+                playbackWidget.pause();
+                playbackWidget.load(message.url, loadOptions(false, handleLoadReady));
+              }
+
+              function ensureImportWidget() {
+                if (importWidget) return;
+                const frame = document.createElement('iframe');
+                frame.title = 'Leitor de playlists do SoundCloud';
+                frame.setAttribute('allow', 'autoplay');
+                frame.src = playerUrl('https://soundcloud.com/forss/flickermood', false);
+                importHost.appendChild(frame);
+                importWidget = SC.Widget(frame);
+                importWidget.bind(SC.Widget.Events.READY, () => {
+                  importReady = true;
+                  runProbe();
+                });
+                importWidget.bind(SC.Widget.Events.ERROR, () => {
+                  if (!pendingProbe) return;
+                  const requestId = pendingProbe.requestId;
+                  pendingProbe = null;
+                  probeInFlight = false;
+                  reportError('Faixa privada, bloqueada ou indisponível no SoundCloud.', requestId);
+                });
+              }
+
+              function runProbe() {
+                if (!pendingProbe || !importReady || probeInFlight) return;
+                const probe = pendingProbe;
+                probeInFlight = true;
+                importWidget.load(probe.url, loadOptions(false, () => {
+                  importWidget.getSounds(sounds => {
+                    probeInFlight = false;
+                    if (probe !== pendingProbe) return;
+                    pendingProbe = null;
+                    const items = (sounds || []).map(normalizeSound).filter(Boolean);
+                    if (items.length === 0) {
+                      reportError('Nenhuma faixa tocável foi encontrada nesse link.', probe.requestId);
+                      return;
+                    }
+                    post('sounds', { url: probe.url, items }, probe.requestId);
+                  });
+                }));
+              }
+
+              function startProbe(message) {
+                ensureImportWidget();
+                pendingProbe = {
+                  requestId: Number(message.requestId) || 0,
+                  url: message.url
+                };
+                probeInFlight = false;
+                runProbe();
+              }
 
               window.chrome.webview.addEventListener('message', event => {
                 const message = event.data;
                 try {
                   switch (message.type) {
                     case 'load':
-                      activeRequestId = Number(message.requestId) || 0;
-                      activeUrl = message.url;
-                      lastSound = null;
-                      lastPosition = 0;
-                      shouldPlay = Boolean(message.autoPlay);
-                      widget.load(message.url, {
-                        auto_play: shouldPlay,
-                        buying: false,
-                        sharing: false,
-                        download: false,
-                        show_artwork: true,
-                        show_user: true,
-                        show_comments: false,
-                        show_reposts: false,
-                        show_teaser: false,
-                        visual: false,
-                        single_active: false
-                      });
+                      startPlayback(message);
+                      break;
+                    case 'probe':
+                      startProbe(message);
                       break;
                     case 'play':
-                      widget.play();
+                      if (playbackWidget) playbackWidget.play();
                       break;
                     case 'pause':
-                      widget.pause();
+                      if (playbackWidget) playbackWidget.pause();
                       break;
                     case 'seek':
-                      lastPosition = Math.max(0, Number(message.ms) || 0);
-                      widget.seekTo(lastPosition);
-                      emitState(lastPlaying, lastPosition);
+                      if (playbackWidget && !pendingLoad) {
+                        lastPosition = Math.max(0, Number(message.ms) || 0);
+                        playbackWidget.seekTo(lastPosition);
+                        emitState(lastPlaying, lastPosition);
+                      }
                       break;
                     case 'volume':
                       currentVolume = Math.min(100, Math.max(0, Number(message.value) || 0));
-                      widget.setVolume(currentVolume);
+                      if (playbackWidget) playbackWidget.setVolume(currentVolume);
                       break;
                   }
                 } catch (error) {
                   reportError(error && error.message);
                 }
               });
+
+              if (typeof SC === 'undefined' || !SC.Widget) {
+                reportError('Não foi possível carregar a API oficial do SoundCloud. Verifique sua conexão.');
+                return;
+              }
+
+              post('ready', {});
             })();
           </script>
         </body>
@@ -403,3 +610,5 @@ public sealed class WidgetEventArgs<T>(int requestId, T value) : EventArgs
     public int RequestId { get; } = requestId;
     public T Value { get; } = value;
 }
+
+public sealed class WidgetProbeException(string message) : Exception(message);

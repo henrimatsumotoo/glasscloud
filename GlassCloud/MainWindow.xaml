@@ -100,7 +100,7 @@
                                     </StackPanel>
                                     <Border HorizontalAlignment="Right" VerticalAlignment="Top" CornerRadius="10"
                                             Background="#18FFFFFF" Padding="9,5">
-                                        <TextBlock x:Name="QueueCountText" Text="3 faixas" FontSize="11"
+                                        <TextBlock x:Name="QueueCountText" Text="0 faixas" FontSize="11"
                                                    Foreground="{StaticResource MutedTextBrush}" />
                                     </Border>
                                 </Grid>
@@ -138,20 +138,22 @@
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                                 <Button x:Name="ShuffleButton" Style="{StaticResource IconButton}" Width="32" Height="32"
                                                         FontSize="14" Content="&#xE8B1;" Background="Transparent"
-                                                        ToolTip="Ordem aleatória" />
+                                                        Click="ShuffleButton_Click" ToolTip="Ordem aleatória" />
                                                 <Button x:Name="RepeatButton" Style="{StaticResource IconButton}" Width="32" Height="32"
                                                         FontSize="14" Content="&#xE8EE;" Background="Transparent"
-                                                        ToolTip="Repetir: desligado" />
+                                                        Click="RepeatButton_Click" ToolTip="Repetir: desligado" />
                                                 <Button x:Name="ClearQueueButton" Style="{StaticResource IconButton}" Width="32" Height="32"
                                                         FontSize="14" Content="&#xE74D;" Background="Transparent"
-                                                        ToolTip="Limpar fila" />
+                                                        Click="ClearQueueButton_Click" ToolTip="Limpar fila" />
                                             </StackPanel>
                                         </Grid>
-                                        <ListBox x:Name="QueueList" Grid.Row="1" ItemsSource="{Binding QueueItems}"
+                                        <ListBox x:Name="QueueList" Grid.Row="1"
                                                  ItemContainerStyle="{StaticResource QueueItem}" Background="Transparent"
                                                  BorderThickness="0" ScrollViewer.CanContentScroll="False"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                                 PreviewMouseWheel="QueueList_PreviewMouseWheel">
+                                                 PreviewMouseWheel="QueueList_PreviewMouseWheel"
+                                                 MouseDoubleClick="QueueList_MouseDoubleClick">
                                             <ListBox.ItemTemplate>
                                                 <DataTemplate>
                                                     <Grid>
@@ -167,24 +169,43 @@
                                                                        FontSize="14" HorizontalAlignment="Center"
                                                                        VerticalAlignment="Center" Opacity="0.85" />
                                                         </Border>
-                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="7,0,10,0">
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="7,0,8,0">
                                                             <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
                                                                        TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                                             <TextBlock Text="{Binding Artist}" FontSize="11" Margin="0,3,0,0"
                                                                        Foreground="{StaticResource MutedTextBrush}"
                                                                        TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                                         </StackPanel>
-                                                        <TextBlock Grid.Column="2" Text="&#xE121;" FontFamily="{StaticResource IconFont}"
-                                                                   FontSize="13" Foreground="{StaticResource MutedTextBrush}"
-                                                                   VerticalAlignment="Center" Opacity="0.65" />
+                                                        <StackPanel x:Name="RowActions" Grid.Column="2" Orientation="Horizontal"
+                                                                    VerticalAlignment="Center" Opacity="0" IsHitTestVisible="False">
+                                                            <Button Style="{StaticResource RowActionButton}" Content="&#xE74A;"
+                                                                    Click="MoveUpButton_Click" ToolTip="Mover para cima" />
+                                                            <Button Style="{StaticResource RowActionButton}" Content="&#xE74B;"
+                                                                    Click="MoveDownButton_Click" ToolTip="Mover para baixo" />
+                                                            <Button Style="{StaticResource RowActionButton}" Content="&#xE711;"
+                                                                    Click="RemoveTrackButton_Click" ToolTip="Remover da fila" />
+                                                        </StackPanel>
                                                     </Grid>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Value="True"
+                                                                     Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}">
+                                                            <Setter TargetName="RowActions" Property="Opacity" Value="1" />
+                                                            <Setter TargetName="RowActions" Property="IsHitTestVisible" Value="True" />
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
                                                 </DataTemplate>
                                             </ListBox.ItemTemplate>
                                         </ListBox>
+                                        <TextBlock x:Name="QueueEmptyText" Grid.Row="1"
+                                                   Text="Sua fila está vazia.&#x0a;Cole um link do SoundCloud para começar."
+                                                   FontSize="12" TextAlignment="Center" LineHeight="20"
+                                                   Foreground="{StaticResource MutedTextBrush}" Opacity="0.8"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   IsHitTestVisible="False" />
                                     </Grid>
                                 </Border>
                                 <TextBlock x:Name="StatusText" Grid.Row="4"
-                                           Text="Prévia visual — reprodução ainda não conectada"
+                                           Text="Cole um link de faixa ou playlist para começar."
                                            Foreground="{StaticResource MutedTextBrush}" FontSize="11"
                                            Margin="4,12,4,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                             </Grid>
@@ -246,8 +267,7 @@
 
                                 <StackPanel Grid.Row="2">
                                     <Slider x:Name="ProgressSlider" Style="{StaticResource ModernSlider}"
-                                            Minimum="0" Maximum="100" Value="0" IsMoveToPointEnabled="True"
-                                            PreviewMouseLeftButtonUp="ProgressSlider_PreviewMouseLeftButtonUp"
+                                            Minimum="0" Maximum="100" Value="0"
                                             KeyUp="ProgressSlider_KeyUp" />
                                     <Grid Margin="1,-2,1,9">
                                         <TextBlock x:Name="PositionText" Text="0:00" FontSize="11"
@@ -272,7 +292,7 @@
                                             <TextBlock Text="&#xE767;" FontFamily="{StaticResource IconFont}" FontSize="15"
                                                        Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" Margin="0,0,9,0" />
                                             <Slider x:Name="VolumeSlider" Style="{StaticResource ModernSlider}" Width="115"
-                                                    Minimum="0" Maximum="100" Value="70" IsMoveToPointEnabled="True" />
+                                                    Minimum="0" Maximum="100" Value="70" />
                                             <TextBlock x:Name="VolumeText" Text="70" Width="27" Margin="7,0,0,0" FontSize="11"
                                                        Foreground="{StaticResource MutedTextBrush}" TextAlignment="Right" />
                                         </StackPanel>
