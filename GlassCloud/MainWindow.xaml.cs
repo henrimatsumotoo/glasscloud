@@ -42,6 +42,10 @@ public partial class MainWindow : Window
     private bool _playerReady;
     private bool _restoringSettings;
     private Track? _loadedTrack;
+    private NowPlayingState? _nowPlaying;
+    private NowPlayingState? _nowPlayingHold;
+    private DateTimeOffset _loadingSince;
+    private readonly DispatcherTimer _loadingTimer = new() { Interval = TimeSpan.FromMilliseconds(550) };
 
     public MainWindow()
     {
@@ -78,6 +82,7 @@ public partial class MainWindow : Window
         VolumeSlider.AddHandler(PreviewMouseLeftButtonUpEvent,
             new MouseButtonEventHandler(VolumeSlider_PreviewMouseLeftButtonUp), handledEventsToo: true);
 
+        _loadingTimer.Tick += LoadingTimer_Tick;
         _settingsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         _settingsTimer.Tick += (_, _) =>
         {
@@ -230,6 +235,9 @@ public partial class MainWindow : Window
         {
             if (_isPlaying)
             {
+                // O widget continua um instante tocando: a interface já mostra a pausa pedida.
+                HoldNowPlaying(false);
+                StartLoadingMonitor(_loadedTrack ?? _queue.Current ?? new Track());
                 await _player.PauseAsync();
                 return;
             }
@@ -247,16 +255,32 @@ public partial class MainWindow : Window
                 return;
             }
 
+            HoldNowPlaying(true);
+            StartLoadingMonitor(_loadedTrack!);
             await _player.PlayAsync();
         }
         catch (Exception exception)
         {
+            _nowPlayingHold = null;
             ShowPlaybackError(exception);
         }
         finally
         {
             SetPlayLoader(false);
         }
+    }
+
+    /// <summary>Mostra imediatamente o estado pedido e mantém os eventos antigos do widget ignorados.</summary>
+    private void HoldNowPlaying(bool playing)
+    {
+        if (_loadedTrack is null)
+        {
+            return;
+        }
+
+        _nowPlaying = (_nowPlaying ?? NowPlayingState.Loaded(_loadedTrack)).With(playing: playing);
+        _nowPlayingHold = _nowPlaying;
+        SetPlaying(playing);
     }
     private async Task PlayTrackAsync(Track track, bool autoPlay)
     {
@@ -271,6 +295,8 @@ public partial class MainWindow : Window
 
             _activeRequestId = requestId;
             _loadedTrack = track;
+            _nowPlaying = NowPlayingState.Loaded(track);
+            _nowPlayingHold = autoPlay ? _nowPlaying : null;
             ShowTrack(track);
             _latestPositionMs = 0;
             _lastProgressAt = DateTimeOffset.UtcNow;
@@ -285,6 +311,10 @@ public partial class MainWindow : Window
             }
 
             ScheduleSettingsSave();
+            if (autoPlay)
+            {
+                StartLoadingMonitor(track);
+            }
         }
         catch (Exception exception)
         {
@@ -320,9 +350,70 @@ public partial class MainWindow : Window
         WidgetPlaceholder.Visibility = Visibility.Collapsed;
     }
 
+    /// <summary>
+    /// Depois de mandar tocar, o widget pode ficar em silêncio enquanto carrega a faixa e o
+    /// SoundCloud agenda a reprodução para o próximo ciclo da batida. Enquanto nada acontece,
+    /// Depois de mandar tocar ou pausar, o widget pode ficar um instante em silêncio (carregando
+    /// a faixa, ou só reagindo no próximo ciclo da batida). Enquanto isso a interface mostra o que
+    /// pedimos e a barra fica parada; o primeiro evento do widget desfaz essa pausa visual.
+    /// </summary>
+    private void StartLoadingMonitor(Track track)
+    {
+        _loadingSince = DateTimeOffset.UtcNow;
+        _loadingTimer.Stop();
+        _loadingTimer.Start();
+    }
+
+    private async void LoadingTimer_Tick(object? sender, EventArgs e)
+    {
+        var elapsed = DateTimeOffset.UtcNow - _loadingSince;
+        if (_nowPlayingHold is null || elapsed > TimeSpan.FromSeconds(20))
+        {
+            _loadingTimer.Stop();
+            return;
+        }
+
+        var expected = _nowPlayingHold.Playing;
+
+        // Pergunta o estado ao próprio widget: não gera evento, só confirma o que queremos.
+        try
+        {
+            var state = await _player.QueryStateAsync();
+            if (_nowPlayingHold is null)
+            {
+                return;
+            }
+
+            var confirmed = expected ? state.Playing : !state.Playing;
+            if (confirmed)
+            {
+                _nowPlayingHold = null;
+                _loadingTimer.Stop();
+                _latestPositionMs = expected ? state.PositionMs : _latestPositionMs;
+                _lastProgressAt = DateTimeOffset.UtcNow;
+                SetPlaying(expected);
+                if (expected)
+                {
+                    UpdateProgress(state.PositionMs);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Sem resposta, o próximo tick tenta de novo até os 20 s.
+        }
+    }
+
     private void Player_SoundChanged(object? sender, WidgetEventArgs<Track> e)
     {
         if (e.RequestId != _activeRequestId)
+        {
+            return;
+        }
+
+        // Durante a pausa visual (a carga do widget ainda não "andou") a faixa continua sendo a
+        // que pedimos: trocar o título agora deixaria UI e widget em desacordo.
+        if (_nowPlayingHold is not null && _loadedTrack is not null && e.Value.Id != _loadedTrack.Id)
         {
             return;
         }
@@ -350,6 +441,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        // O widget fala por si: o estado dele passa a valer (fim do hold, que cobre só o silêncio da carga).
+        _nowPlayingHold = null;
         _latestPositionMs = e.Value.PositionMs;
         if (e.Value.DurationMs > 0)
         {
@@ -408,6 +501,8 @@ public partial class MainWindow : Window
 
     private void Player_ErrorOccurred(object? sender, string message)
     {
+        _nowPlayingHold = null;
+        _loadingTimer.Stop();
         SetPlaying(false);
         StatusText.Text = string.IsNullOrWhiteSpace(message)
             ? "Faixa privada, bloqueada ou indisponível no SoundCloud."
@@ -417,17 +512,9 @@ public partial class MainWindow : Window
 
     private void SetPlaying(bool playing)
     {
-        if (_isPlaying == playing)
-        {
-            return;
-        }
-
         _isPlaying = playing;
         _playGlyph = playing ? "\uE769" : "\uE768";
-        if (!_playLoading)
-        {
-            SwapPlayContent(IconText(_playGlyph, playing ? new Thickness(0) : new Thickness(3, 0, 0, 0)), pulse: false);
-        }
+        ApplyPlayGlyph();
         AnimateCover(playing);
         if (playing)
         {
@@ -476,6 +563,13 @@ public partial class MainWindow : Window
     {
         if (!_isPlaying || _userSeeking)
         {
+            return;
+        }
+
+        // Carregando: a barra fica parada na posição pedida, sem inventar tempo.
+        if (_nowPlayingHold is not null)
+        {
+            UpdateProgress(_nowPlayingHold.PositionMs);
             return;
         }
 

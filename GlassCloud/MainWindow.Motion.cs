@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -82,13 +83,23 @@ public partial class MainWindow
         if (loading)
         {
             SwapPlayContent(IconText(LoadGlyph(), new Thickness(0)), pulse: true);
+            return;
         }
-        else
+
+        // Volta para o ícone do estado real (que pode ter mudado durante a carga).
+        _playGlyph = _isPlaying ? "\uE769" : "\uE768";
+        ApplyPlayGlyph();
+    }
+
+    /// <summary>Troca o ícone do botão principal só se ele ainda não for o do estado atual.</summary>
+    private void ApplyPlayGlyph()
+    {
+        if (_playContent?.Tag as string == _playGlyph)
         {
-            // Volta para o ícone refletindo o estado real do widget (o estado pode ter mudado durante a carga).
-            _playGlyph = _isPlaying ? "\uE769" : "\uE768";
-            SwapPlayContent(IconText(_playGlyph, _isPlaying ? new Thickness(0) : new Thickness(3, 0, 0, 0)), pulse: false);
+            return;
         }
+
+        SwapPlayContent(IconText(_playGlyph, _isPlaying ? new Thickness(0) : new Thickness(3, 0, 0, 0)), pulse: false);
     }
 
     private DateTime _playLoaderSince;
@@ -104,17 +115,21 @@ public partial class MainWindow
 
     private static string LoadGlyph() => "\uE895";
 
-    private void SwapPlayContent(FrameworkElement incoming, bool pulse)    {
-        if (_playContent is null || VisualTreeHelper.GetParent(_playContent) is not Panel parent)
-        {
-            PlayButton.Content = incoming;
-            _playContent = incoming;
-            return;
-        }
-
+    private void SwapPlayContent(FrameworkElement incoming, bool pulse)
+    {
+        // Sempre troca o ícone inteiro: manter o antigo quando o visual tree ainda não está montado
+        // deixaria a interface mostrando o estado errado (ex.: ⏸ durante a pausa).
         var outgoing = _playContent;
+        var parent = outgoing is null ? null : VisualTreeHelper.GetParent(outgoing) as Panel;
         _playContent = incoming;
         incoming.Opacity = 0.4;
+
+        if (outgoing is null || parent is null)
+        {
+            incoming.Opacity = 1;
+            PlayButton.Content = incoming;
+            return;
+        }
 
         var blur = new BlurEffect { Radius = 0 };
         outgoing.Effect = blur;
@@ -174,6 +189,7 @@ public partial class MainWindow
     private FrameworkElement IconText(string glyph, Thickness margin) => new TextBlock
     {
         Text = glyph,
+        Tag = glyph,
         FontFamily = (FontFamily)FindResource("IconFont"),
         FontSize = 23,
         Margin = margin,

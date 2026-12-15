@@ -17,6 +17,8 @@ public sealed class WidgetPlayer : IDisposable
     private readonly WebView2 _webView;
     private readonly SemaphoreSlim _initializationLock = new(1, 1);
     private readonly Dictionary<int, TaskCompletionSource<IReadOnlyList<Track>>> _pendingProbes = new();
+    private readonly Dictionary<int, TaskCompletionSource<WidgetState>> _pendingQueries = new();
+    private int _queryId;
     private TaskCompletionSource _bridgeReady = NewCompletionSource();
     private bool _initialized;
     private bool _disposed;
@@ -125,6 +127,37 @@ public sealed class WidgetPlayer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Pergunta o estado atual ao widget (isPlaying + getPosition). É a mesma chamada que o
+    /// player nativo do SoundCloud faz; nunca gera estado nem toca nada.
+    /// </summary>
+    public async Task<WidgetState> QueryStateAsync(TimeSpan? timeout = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await InitializeAsync();
+
+        var slot = Interlocked.Increment(ref _queryId);
+        var completion = new TaskCompletionSource<WidgetState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_pendingQueries)
+        {
+            _pendingQueries[slot] = completion;
+        }
+
+        try
+        {
+            await SendAsync(new WidgetCommand("state", Slot: slot));
+            return await completion.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            lock (_pendingQueries)
+            {
+                _pendingQueries.Remove(slot);
+            }
+        }
+    }
+
+
     public Task PlayAsync() => SendAsync(new WidgetCommand("play"));
 
     public Task PauseAsync() => SendAsync(new WidgetCommand("pause"));
@@ -173,6 +206,12 @@ public sealed class WidgetPlayer : IDisposable
                         root.GetProperty("playing").GetBoolean(),
                         ReadDouble(root, "positionMs"),
                         ReadDouble(root, "durationMs"));
+                    var querySlot = root.TryGetProperty("slot", out var slot) ? slot.GetInt32() : -1;
+                    if (querySlot >= 0 && TryCompleteQuery(querySlot, state))
+                    {
+                        break;
+                    }
+
                     StateChanged?.Invoke(this, new WidgetEventArgs<WidgetState>(requestId, state));
                     break;
                 case "finish":
@@ -224,6 +263,21 @@ public sealed class WidgetPlayer : IDisposable
             completion.TrySetException(new WidgetProbeException(
                 "O SoundCloud devolveu uma resposta inesperada para esse link."));
         }
+    }
+
+    private bool TryCompleteQuery(int slot, WidgetState state)
+    {
+        TaskCompletionSource<WidgetState>? completion;
+        lock (_pendingQueries)
+        {
+            if (!_pendingQueries.Remove(slot, out completion))
+            {
+                return false;
+            }
+        }
+
+        completion.TrySetResult(state);
+        return true;
     }
 
     private bool TryFailProbe(int requestId, string? message)
@@ -283,6 +337,13 @@ public sealed class WidgetPlayer : IDisposable
             }
 
             _pendingProbes.Clear();
+
+            foreach (var pending in _pendingQueries.Values)
+            {
+                pending.TrySetException(new ObjectDisposedException(nameof(WidgetPlayer)));
+            }
+
+            _pendingQueries.Clear();
         }
 
         _initializationLock.Dispose();
@@ -298,7 +359,8 @@ public sealed class WidgetPlayer : IDisposable
         [property: JsonPropertyName("autoPlay")] bool? AutoPlay = null,
         [property: JsonPropertyName("requestId")] int? RequestId = null,
         [property: JsonPropertyName("ms")] double? Milliseconds = null,
-        [property: JsonPropertyName("value")] int? Volume = null);
+        [property: JsonPropertyName("value")] int? Volume = null,
+        [property: JsonPropertyName("slot")] int? Slot = null);
 
     private static readonly Lazy<string> PlayerHtml = new(() => """
         <!doctype html>
@@ -336,6 +398,10 @@ public sealed class WidgetPlayer : IDisposable
               let lastSound = null;
               let lastPosition = 0;
               let lastPlaying = false;
+
+              // Estado do player principal, guardado à parte dos eventos da aba de importação.
+              let playbackWidgetPlaying = false;
+              let playbackPosition = 0;
               let pendingLoad = null;
               let readyHandledFor = -1;
 
@@ -448,6 +514,7 @@ public sealed class WidgetPlayer : IDisposable
                 playbackWidget.bind(SC.Widget.Events.READY, handleLoadReady);
                 playbackWidget.bind(SC.Widget.Events.PLAY, () => {
                   lastPlaying = true;
+                  playbackWidgetPlaying = true;
                   playbackWidget.getCurrentSound(sound => {
                     if (!lastPlaying || pendingLoad) return;
                     emitSound(sound);
@@ -456,29 +523,36 @@ public sealed class WidgetPlayer : IDisposable
                 });
                 playbackWidget.bind(SC.Widget.Events.PAUSE, () => {
                   lastPlaying = false;
+                  playbackWidgetPlaying = false;
                   if (pendingLoad) return;
                   playbackWidget.getPosition(position => {
                     if (pendingLoad) return;
                     lastPosition = Math.max(0, Number(position) || lastPosition);
+                    playbackPosition = lastPosition;
                     emitState(false, lastPosition);
                   });
                 });
                 playbackWidget.bind(SC.Widget.Events.FINISH, () => {
                   if (pendingLoad) return;
                   lastPlaying = false;
+                  playbackWidgetPlaying = false;
                   if (lastSound) lastPosition = lastSound.durationMs;
+                  playbackPosition = lastPosition;
                   emitState(false, lastPosition);
                   post('finish');
                 });
                 playbackWidget.bind(SC.Widget.Events.SEEK, progress => {
                   if (pendingLoad) return;
                   lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
+                  playbackPosition = lastPosition;
                   emitState(lastPlaying, lastPosition);
                 });
                 playbackWidget.bind(SC.Widget.Events.PLAY_PROGRESS, progress => {
                   if (pendingLoad) return;
                   lastPlaying = true;
+                  playbackWidgetPlaying = true;
                   lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
+                  playbackPosition = lastPosition;
                   emitState(true, lastPosition);
                 });
                 playbackWidget.bind(SC.Widget.Events.ERROR, () => {
@@ -525,6 +599,14 @@ public sealed class WidgetPlayer : IDisposable
                   pendingProbe = null;
                   probeInFlight = false;
                   reportError('Faixa privada, bloqueada ou indisponível no SoundCloud.', requestId);
+                });
+                // A aba de importação nunca toca, mas manda eventos. Devolver os flags dela ao
+                // estado do player evita que ela marque "tocando" no lugar dele.
+                ['PLAY', 'PAUSE', 'PLAY_PROGRESS', 'FINISH'].forEach(name => {
+                  importWidget.bind(SC.Widget.Events[name], () => {
+                    lastPlaying = playbackWidgetPlaying;
+                    lastPosition = playbackPosition;
+                  });
                 });
               }
 
@@ -583,6 +665,26 @@ public sealed class WidgetPlayer : IDisposable
                     case 'volume':
                       currentVolume = Math.min(100, Math.max(0, Number(message.value) || 0));
                       if (playbackWidget) playbackWidget.setVolume(currentVolume);
+                      break;
+                    case 'state':
+                      if (playbackWidget) {
+                        const slot = Number(message.slot) || 0;
+                        playbackWidget.isPaused(paused => {
+                          playbackWidget.getPosition(position => {
+                            // Sem isto o flag compartilhado pela aba de importação continuaria
+                            // dizendo "tocando" e o próximo evento mandaria o estado errado.
+                            lastPlaying = !paused;
+                            playbackWidgetPlaying = !paused;
+                            playbackPosition = Math.max(0, Number(position) || 0);
+                            post('state', {
+                              slot: slot,
+                              playing: !paused,
+                              positionMs: Math.max(0, Number(position) || 0),
+                              durationMs: lastSound ? lastSound.durationMs : 0
+                            });
+                          });
+                        });
+                      }
                       break;
                   }
                 } catch (error) {
