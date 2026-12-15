@@ -22,6 +22,8 @@ public partial class MainWindow : Window
     private readonly PlayQueue _queue = new();
     private readonly DispatcherTimer _queueScrollTimer;
     private readonly DispatcherTimer _progressTimer;
+    private readonly DispatcherTimer _settingsTimer;
+    private readonly AppSettings _settings;
     private readonly WidgetPlayer _player;
     private ScrollViewer? _queueScrollViewer;
     private double _scrollDestination;
@@ -37,6 +39,8 @@ public partial class MainWindow : Window
     private bool _importing;
     private int _playId;
     private int _activeRequestId = -1;
+    private bool _playerReady;
+    private bool _restoringSettings;
     private Track? _loadedTrack;
 
     public MainWindow()
@@ -74,9 +78,20 @@ public partial class MainWindow : Window
         VolumeSlider.AddHandler(PreviewMouseLeftButtonUpEvent,
             new MouseButtonEventHandler(VolumeSlider_PreviewMouseLeftButtonUp), handledEventsToo: true);
 
+        _settingsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        _settingsTimer.Tick += (_, _) =>
+        {
+            _settingsTimer.Stop();
+            SaveSettingsNow();
+        };
+        _settings = new AppSettings();
+        ShowWidgetCheck.Click += ShowWidgetCheck_Click;
+        AmbientGlowCheck.Click += AmbientGlowCheck_Click;
+
         ApplyRepeatVisual();
         ApplyShuffleVisual();
         UpdateQueueSummary();
+        RestoreSettings();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -133,8 +148,17 @@ public partial class MainWindow : Window
         try
         {
             await _player.InitializeAsync();
+            _playerReady = true;
             await _player.SetVolumeAsync(VolumeSlider.Value);
-            StatusText.Text = "Pronto. Cole um link do SoundCloud para começar.";
+            var restored = _queue.Current;
+            if (restored is null)
+            {
+                StatusText.Text = "Pronto. Cole um link do SoundCloud para começar.";
+            }
+            else
+            {
+                await PlayTrackAsync(restored, autoPlay: false);
+            }
         }
         catch (Exception exception)
         {
@@ -152,6 +176,8 @@ public partial class MainWindow : Window
     {
         if (_allowClose)
         {
+            _settingsTimer.Stop();
+            SaveSettingsNow();
             _queueScrollTimer.Stop();
             _progressTimer.Stop();
             _player.Dispose();
@@ -247,6 +273,8 @@ public partial class MainWindow : Window
             {
                 StatusText.Text = "Pronta para tocar. Pressione play.";
             }
+
+            ScheduleSettingsSave();
         }
         catch (Exception exception)
         {
@@ -586,6 +614,12 @@ public partial class MainWindow : Window
     private async void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         VolumeText.Text = ((int)VolumeSlider.Value).ToString();
+        ScheduleSettingsSave();
+        if (!_playerReady)
+        {
+            return;
+        }
+
         try
         {
             await _player.SetVolumeAsync(VolumeSlider.Value);
@@ -771,6 +805,7 @@ public partial class MainWindow : Window
     {
         _queue.Shuffle = !_queue.Shuffle;
         ApplyShuffleVisual();
+        ScheduleSettingsSave();
     }
 
     private void ApplyShuffleVisual()
@@ -791,6 +826,7 @@ public partial class MainWindow : Window
             _ => RepeatMode.Off
         };
         ApplyRepeatVisual();
+        ScheduleSettingsSave();
     }
 
     private void ApplyRepeatVisual()
@@ -809,7 +845,112 @@ public partial class MainWindow : Window
         };
     }
 
-    private void QueueItems_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateQueueSummary();
+    private void QueueItems_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        UpdateQueueSummary();
+        ScheduleSettingsSave();
+    }
+
+    private void ShowWidgetCheck_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyShowWidget();
+        ScheduleSettingsSave();
+    }
+
+    private void AmbientGlowCheck_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyAmbientGlow();
+        ScheduleSettingsSave();
+    }
+
+    private void ApplyShowWidget() =>
+        WidgetArea.Visibility = ShowWidgetCheck.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
+
+    private void ApplyAmbientGlow() =>
+        AmbientImage.Visibility = AmbientGlowCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+    private void RestoreSettings()
+    {
+        _restoringSettings = true;
+        try
+        {
+            var saved = SettingsStore.Load(SettingsStore.DefaultPath);
+            _settings.Queue = saved.Queue;
+            _settings.CurrentIndex = saved.CurrentIndex;
+            _settings.Volume = saved.Volume;
+            _settings.ShowWidget = saved.ShowWidget;
+            _settings.AmbientGlow = saved.AmbientGlow;
+            _settings.Repeat = saved.Repeat;
+            _settings.Shuffle = saved.Shuffle;
+
+            foreach (var track in saved.Queue)
+            {
+                _queue.Add(track);
+            }
+
+            _queue.Repeat = saved.Repeat;
+            _queue.Shuffle = saved.Shuffle;
+            ApplyRepeatVisual();
+            ApplyShuffleVisual();
+
+            VolumeSlider.Value = saved.Volume;
+            VolumeText.Text = ((int)VolumeSlider.Value).ToString();
+            ShowWidgetCheck.IsChecked = saved.ShowWidget;
+            AmbientGlowCheck.IsChecked = saved.AmbientGlow;
+            ApplyShowWidget();
+            ApplyAmbientGlow();
+
+            if (_queue.Items.Count > 0)
+            {
+                var index = saved.CurrentIndex >= 0 && saved.CurrentIndex < _queue.Items.Count
+                    ? saved.CurrentIndex
+                    : 0;
+                var current = _queue.Select(index);
+                if (current is not null)
+                {
+                    QueueList.SelectedItem = current;
+                    ShowTrack(current);
+                    QueueList.ScrollIntoView(current);
+                }
+            }
+
+            UpdateQueueSummary();
+        }
+        finally
+        {
+            _restoringSettings = false;
+        }
+    }
+
+    private void ScheduleSettingsSave()
+    {
+        if (_restoringSettings)
+        {
+            return;
+        }
+
+        _settingsTimer.Stop();
+        _settingsTimer.Start();
+    }
+
+    private void SaveSettingsNow()
+    {
+        try
+        {
+            _settings.Queue = _queue.Items.ToList();
+            _settings.CurrentIndex = _queue.CurrentIndex;
+            _settings.Volume = VolumeSlider.Value;
+            _settings.ShowWidget = ShowWidgetCheck.IsChecked == true;
+            _settings.AmbientGlow = AmbientGlowCheck.IsChecked == true;
+            _settings.Repeat = _queue.Repeat;
+            _settings.Shuffle = _queue.Shuffle;
+            SettingsStore.Save(SettingsStore.DefaultPath, _settings);
+        }
+        catch (Exception)
+        {
+            // Falha ao gravar as preferências não pode derrubar o player.
+        }
+    }
 
     private void UpdateQueueSummary()
     {
@@ -894,6 +1035,7 @@ public partial class MainWindow : Window
         catch (Exception exception) when (exception is WidgetProbeException or TimeoutException)
         {
             StatusText.Text = exception.Message;
+            StatusText.ToolTip = exception.Message;
         }
         catch (Exception exception)
         {
@@ -921,7 +1063,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        Process.Start(new ProcessStartInfo(AttributionLink.NavigateUri.AbsoluteUri) { UseShellExecute = true });
+        try
+        {
+            Process.Start(new ProcessStartInfo(AttributionLink.NavigateUri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception)
+        {
+            StatusText.Text = "Não foi possível abrir o link no navegador.";
+        }
+
         e.Handled = true;
     }
 
