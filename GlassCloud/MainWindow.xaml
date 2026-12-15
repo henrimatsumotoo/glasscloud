@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:webview="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         mc:Ignorable="d"
         x:Name="RootWindow"
         Title="GlassCloud" Width="1180" Height="780" MinWidth="960" MinHeight="660"
@@ -206,42 +207,48 @@
                                                Foreground="{StaticResource MutedTextBrush}" Opacity="0.7" />
                                 </Grid>
 
-                                <StackPanel Grid.Row="1" VerticalAlignment="Center">
-                                    <Border x:Name="CoverBorder" Width="300" Height="300" MaxHeight="330" CornerRadius="27"
-                                            Background="{StaticResource CoverFallback}" BorderBrush="#45FFFFFF"
-                                            BorderThickness="1" RenderTransformOrigin="0.5,0.5" ClipToBounds="True">
-                                        <Border.RenderTransform>
-                                            <ScaleTransform x:Name="CoverScale" ScaleX="1" ScaleY="1" />
-                                        </Border.RenderTransform>
-                                        <Border.Effect>
-                                            <DropShadowEffect Color="#8070C5" BlurRadius="32" ShadowDepth="8" Opacity="0.28" />
-                                        </Border.Effect>
-                                        <Grid>
-                                            <Image x:Name="CurrentArtworkImage" Stretch="UniformToFill" />
-                                            <TextBlock x:Name="CoverFallbackIcon" Text="&#xEC4F;" FontFamily="{StaticResource IconFont}"
-                                                       FontSize="72" Opacity="0.7" HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Border>
+                                <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <StackPanel Width="390" Margin="0,4">
+                                        <Border x:Name="CoverBorder" Width="220" Height="220" CornerRadius="25"
+                                                Background="{StaticResource CoverFallback}" BorderBrush="#45FFFFFF"
+                                                BorderThickness="1" RenderTransformOrigin="0.5,0.5" ClipToBounds="True"
+                                                HorizontalAlignment="Center">
+                                            <Border.RenderTransform>
+                                                <ScaleTransform x:Name="CoverScale" ScaleX="1" ScaleY="1" />
+                                            </Border.RenderTransform>
+                                            <Border.Effect>
+                                                <DropShadowEffect Color="#8070C5" BlurRadius="32" ShadowDepth="8" Opacity="0.28" />
+                                            </Border.Effect>
+                                            <Grid>
+                                                <Image x:Name="CurrentArtworkImage" Stretch="UniformToFill" />
+                                                <TextBlock x:Name="CoverFallbackIcon" Text="&#xEC4F;" FontFamily="{StaticResource IconFont}"
+                                                           FontSize="66" Opacity="0.7" HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
 
-                                    <TextBlock x:Name="CurrentTitleText" Text="Midnight Colors" FontSize="28"
-                                               FontWeight="SemiBold" TextAlignment="Center" Margin="20,24,20,0"
-                                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                                    <TextBlock x:Name="CurrentArtistText" Text="GlassCloud Demo" FontSize="14"
-                                               Foreground="{StaticResource MutedTextBrush}" TextAlignment="Center"
-                                               Margin="12,6,12,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                                    <TextBlock HorizontalAlignment="Center" Margin="0,9,0,0" FontSize="12">
-                                        <Hyperlink x:Name="AttributionLink" RequestNavigate="AttributionLink_RequestNavigate"
-                                                   Foreground="{StaticResource AccentBrush}" TextDecorations="None">
-                                            <Run Text="Tocando no SoundCloud" />
-                                        </Hyperlink>
-                                        <Run Text="  &#xE8A7;" Foreground="{StaticResource MutedTextBrush}" />
-                                    </TextBlock>
-                                </StackPanel>
+                                        <TextBlock x:Name="CurrentTitleText" Text="Nada tocando ainda" FontSize="25"
+                                                   FontWeight="SemiBold" TextAlignment="Center" Margin="14,16,14,0"
+                                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock x:Name="CurrentArtistText" Text="Cole um link para começar" FontSize="13"
+                                                   Foreground="{StaticResource MutedTextBrush}" TextAlignment="Center"
+                                                   Margin="12,5,12,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock HorizontalAlignment="Center" Margin="0,8,0,0" FontSize="12">
+                                            <Hyperlink x:Name="AttributionLink" RequestNavigate="AttributionLink_RequestNavigate"
+                                                       Foreground="{StaticResource AccentBrush}" TextDecorations="None">
+                                                <Run Text="Tocando no SoundCloud" />
+                                            </Hyperlink>
+                                            <Run Text="  &#xE8A7;" Foreground="{StaticResource MutedTextBrush}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Viewbox>
 
                                 <StackPanel Grid.Row="2">
                                     <Slider x:Name="ProgressSlider" Style="{StaticResource ModernSlider}"
-                                            Minimum="0" Maximum="100" Value="0" IsMoveToPointEnabled="True" />
+                                            Minimum="0" Maximum="100" Value="0" IsMoveToPointEnabled="True"
+                                            PreviewMouseLeftButtonUp="ProgressSlider_PreviewMouseLeftButtonUp"
+                                            KeyUp="ProgressSlider_KeyUp" />
                                     <Grid Margin="1,-2,1,9">
                                         <TextBlock x:Name="PositionText" Text="0:00" FontSize="11"
                                                    Foreground="{StaticResource MutedTextBrush}" />
@@ -270,10 +277,11 @@
                                                        Foreground="{StaticResource MutedTextBrush}" TextAlignment="Right" />
                                         </StackPanel>
                                     </Grid>
-                                    <Border x:Name="WidgetArea" Height="76" Margin="0,15,0,0" CornerRadius="15"
+                                    <Border x:Name="WidgetArea" Height="132" Margin="0,12,0,0" CornerRadius="15"
                                             Background="#24090D14" BorderBrush="#20FFFFFF" BorderThickness="1">
                                         <Grid x:Name="WidgetHost">
-                                            <TextBlock x:Name="WidgetPlaceholder" Text="Widget oficial do SoundCloud"
+                                            <webview:WebView2 x:Name="PlayerWebView" />
+                                            <TextBlock x:Name="WidgetPlaceholder" Text="Carregando o widget oficial do SoundCloud…"
                                                        Foreground="{StaticResource MutedTextBrush}" FontSize="11"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         </Grid>

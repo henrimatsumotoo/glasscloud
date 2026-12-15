@@ -1,23 +1,32 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using GlassCloud.Models;
+using GlassCloud.Services;
 
 namespace GlassCloud;
 
 public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _queueScrollTimer;
+    private readonly DispatcherTimer _progressTimer;
+    private readonly WidgetPlayer _player;
     private ScrollViewer? _queueScrollViewer;
     private double _scrollDestination;
-    private bool _previewPlaying;
+    private double _latestPositionMs;
+    private double _durationMs;
+    private DateTimeOffset _lastProgressAt = DateTimeOffset.UtcNow;
+    private bool _isPlaying;
+    private bool _syncingProgress;
     private bool _entered;
     private bool _closingAnimation;
     private bool _allowClose;
@@ -36,7 +45,17 @@ public partial class MainWindow : Window
 
         _queueScrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _queueScrollTimer.Tick += QueueScrollTimer_Tick;
-        VolumeSlider.ValueChanged += (_, _) => VolumeText.Text = ((int)VolumeSlider.Value).ToString();
+        _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _progressTimer.Tick += ProgressTimer_Tick;
+        _progressTimer.Start();
+
+        _player = new WidgetPlayer(PlayerWebView);
+        _player.Ready += Player_Ready;
+        _player.StateChanged += Player_StateChanged;
+        _player.Finished += Player_Finished;
+        _player.SoundChanged += Player_SoundChanged;
+        _player.ErrorOccurred += Player_ErrorOccurred;
+        VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -70,7 +89,7 @@ public partial class MainWindow : Window
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int valueSize);
 
-    private void Window_Loaded(object sender, RoutedEventArgs e)
+    private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         if (_entered)
         {
@@ -89,6 +108,18 @@ public partial class MainWindow : Window
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             });
+
+        try
+        {
+            await _player.InitializeAsync();
+            await _player.SetVolumeAsync(VolumeSlider.Value);
+            StatusText.Text = "Pronto — pressione play para ouvir o link fixo.";
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = "Não foi possível iniciar o SoundCloud. Verifique o WebView2 e sua conexão.";
+            StatusText.ToolTip = exception.Message;
+        }
     }
 
     private static DoubleAnimation EntranceScaleAnimation() => new(0.98, 1, TimeSpan.FromMilliseconds(420))
@@ -101,6 +132,8 @@ public partial class MainWindow : Window
         if (_allowClose)
         {
             _queueScrollTimer.Stop();
+            _progressTimer.Stop();
+            _player.Dispose();
             return;
         }
 
@@ -137,13 +170,24 @@ public partial class MainWindow : Window
     private void MaximizeButton_Click(object sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
-    private void PlayButton_Click(object sender, RoutedEventArgs e)
+    private async void PlayButton_Click(object sender, RoutedEventArgs e)
     {
-        _previewPlaying = !_previewPlaying;
-        PlayButtonIcon.Text = _previewPlaying ? "\uE769" : "\uE768";
-        PlayButtonIcon.Margin = new Thickness(_previewPlaying ? 0 : 3, 0, 0, 0);
-        AnimateCover(_previewPlaying);
-        StatusText.Text = "Prévia visual — nenhum áudio será reproduzido";
+        try
+        {
+            if (_isPlaying)
+            {
+                await _player.PauseAsync();
+            }
+            else
+            {
+                await _player.PlayAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = "O controle de reprodução não está disponível agora.";
+            StatusText.ToolTip = exception.Message;
+        }
     }
 
     private void AnimateCover(bool playing)
@@ -166,24 +210,175 @@ public partial class MainWindow : Window
         CoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, settle);
     }
 
-    private void PreviousButton_Click(object sender, RoutedEventArgs e) => SelectDemoTrack(QueueList.SelectedIndex - 1);
-
-    private void NextButton_Click(object sender, RoutedEventArgs e) => SelectDemoTrack(QueueList.SelectedIndex + 1);
-
-    private void SelectDemoTrack(int index)
+    private void Player_Ready(object? sender, int requestId)
     {
-        if (QueueItems.Count == 0)
+        WidgetPlaceholder.Visibility = Visibility.Collapsed;
+    }
+
+    private void Player_SoundChanged(object? sender, WidgetEventArgs<Track> e)
+    {
+        CurrentTitleText.Text = e.Value.Title;
+        CurrentArtistText.Text = e.Value.Artist;
+        _durationMs = e.Value.DurationMs;
+        DurationText.Text = FormatTime(_durationMs);
+        AttributionLink.NavigateUri = Uri.TryCreate(e.Value.PermalinkUrl, UriKind.Absolute, out var uri)
+            ? uri
+            : null;
+        UpdateArtwork(e.Value.ArtUrl);
+    }
+
+    private void Player_StateChanged(object? sender, WidgetEventArgs<WidgetState> e)
+    {
+        _latestPositionMs = e.Value.PositionMs;
+        if (e.Value.DurationMs > 0)
+        {
+            _durationMs = e.Value.DurationMs;
+        }
+
+        _lastProgressAt = DateTimeOffset.UtcNow;
+        SetPlaying(e.Value.Playing);
+        UpdateProgress(_latestPositionMs);
+    }
+
+    private void Player_Finished(object? sender, int requestId)
+    {
+        SetPlaying(false);
+        StatusText.Text = "Faixa concluída.";
+    }
+
+    private void Player_ErrorOccurred(object? sender, string message)
+    {
+        SetPlaying(false);
+        StatusText.Text = "Faixa privada, bloqueada ou indisponível no SoundCloud.";
+        StatusText.ToolTip = message;
+    }
+
+    private void SetPlaying(bool playing)
+    {
+        if (_isPlaying == playing)
         {
             return;
         }
 
-        QueueList.SelectedIndex = Math.Clamp(index, 0, QueueItems.Count - 1);
-        if (QueueList.SelectedItem is Track track)
+        _isPlaying = playing;
+        PlayButtonIcon.Text = playing ? "\uE769" : "\uE768";
+        PlayButtonIcon.Margin = new Thickness(playing ? 0 : 3, 0, 0, 0);
+        AnimateCover(playing);
+    }
+
+    private void UpdateArtwork(string artworkUrl)
+    {
+        if (string.IsNullOrWhiteSpace(artworkUrl) || !Uri.TryCreate(artworkUrl, UriKind.Absolute, out var uri))
         {
-            CurrentTitleText.Text = track.Title;
-            CurrentArtistText.Text = track.Artist;
+            CurrentArtworkImage.Source = null;
+            AmbientImage.Source = null;
+            CoverFallbackIcon.Visibility = Visibility.Visible;
+            return;
+        }
+
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.UriSource = uri;
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.EndInit();
+            image.Freeze();
+            CurrentArtworkImage.Source = image;
+            AmbientImage.Source = image;
+            CoverFallbackIcon.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception exception) when (exception is IOException or NotSupportedException or UriFormatException)
+        {
+            CurrentArtworkImage.Source = null;
+            AmbientImage.Source = null;
+            CoverFallbackIcon.Visibility = Visibility.Visible;
         }
     }
+
+    private void ProgressTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_isPlaying)
+        {
+            return;
+        }
+
+        var interpolated = _latestPositionMs + (DateTimeOffset.UtcNow - _lastProgressAt).TotalMilliseconds;
+        if (_durationMs > 0)
+        {
+            interpolated = Math.Min(interpolated, _durationMs);
+        }
+
+        UpdateProgress(interpolated);
+    }
+
+    private void UpdateProgress(double positionMs)
+    {
+        _syncingProgress = true;
+        try
+        {
+            ProgressSlider.Maximum = _durationMs > 0 ? _durationMs : 100;
+            ProgressSlider.Value = Math.Clamp(positionMs, 0, ProgressSlider.Maximum);
+            ProgressSlider.IsEnabled = _durationMs > 0;
+            PositionText.Text = FormatTime(positionMs);
+            DurationText.Text = FormatTime(_durationMs);
+        }
+        finally
+        {
+            _syncingProgress = false;
+        }
+    }
+
+    private async void ProgressSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) =>
+        await SeekFromSliderAsync();
+
+    private async void ProgressSlider_KeyUp(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        {
+            await SeekFromSliderAsync();
+        }
+    }
+
+    private async Task SeekFromSliderAsync()
+    {
+        if (_syncingProgress || _durationMs <= 0)
+        {
+            return;
+        }
+
+        _latestPositionMs = ProgressSlider.Value;
+        _lastProgressAt = DateTimeOffset.UtcNow;
+        await _player.SeekAsync(_latestPositionMs);
+    }
+
+    private async void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        VolumeText.Text = ((int)VolumeSlider.Value).ToString();
+        try
+        {
+            await _player.SetVolumeAsync(VolumeSlider.Value);
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = "Não foi possível ajustar o volume do widget.";
+            StatusText.ToolTip = exception.Message;
+        }
+    }
+
+    private static string FormatTime(double milliseconds)
+    {
+        var time = TimeSpan.FromMilliseconds(Math.Max(0, milliseconds));
+        return time.TotalHours >= 1
+            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{time.Minutes}:{time.Seconds:00}";
+    }
+
+    private void PreviousButton_Click(object sender, RoutedEventArgs e) =>
+        StatusText.Text = "Os controles da fila serão conectados na fase 3.";
+
+    private void NextButton_Click(object sender, RoutedEventArgs e) =>
+        StatusText.Text = "Os controles da fila serão conectados na fase 3.";
 
     private void LinkInput_TextChanged(object sender, TextChangedEventArgs e) =>
         LinkHint.Visibility = string.IsNullOrWhiteSpace(LinkInput.Text) ? Visibility.Visible : Visibility.Collapsed;
