@@ -415,6 +415,41 @@ public sealed class WidgetPlayer : IDisposable
               let lastPosition = 0;
               let pausedSeek = null;
               let lastPlaying = false;
+              let finishSent = false;
+              let manualPause = false;
+              let endCheck = null;
+
+              function cancelEndCheck() {
+                clearTimeout(endCheck);
+                endCheck = null;
+              }
+
+              function finishPlayback() {
+                if (pendingLoad || finishSent || manualPause || pausedSeek !== null) return;
+                cancelEndCheck();
+                finishSent = true;
+                lastPlaying = playbackWidgetPlaying = false;
+                if (lastSound) lastPosition = lastSound.durationMs;
+                playbackPosition = lastPosition;
+                emitState(false, lastPosition);
+                post('finish');
+              }
+
+              // Alguns finais chegam como PAUSE seguido de posição zero, sem FINISH.
+              // Confirme no widget, sem usar o tempo interpolado da interface.
+              function checkEnd() {
+                const duration = lastSound && lastSound.durationMs;
+                if (!duration || duration < 1000 || manualPause || finishSent || pendingLoad ||
+                    endCheck !== null || lastPosition < duration - 400) return;
+                const request = activeRequestId;
+                const timer = endCheck = setTimeout(() => {
+                  playbackWidget.isPaused(paused => {
+                    if (request !== activeRequestId || timer !== endCheck) return;
+                    endCheck = null;
+                    if (paused) finishPlayback();
+                  });
+                }, 850);
+              }
 
               // Estado do player principal, guardado à parte dos eventos da aba de importação.
               let playbackWidgetPlaying = false;
@@ -509,6 +544,9 @@ public sealed class WidgetPlayer : IDisposable
                 readyHandledFor = load.requestId;
                 pendingLoad = null;
                 activeRequestId = load.requestId;
+                finishSent = manualPause = false;
+                playbackPosition = 0;
+                playbackWidgetPlaying = false;
                 activeUrl = load.url;
                 lastSound = null;
                 pausedSeek = null;
@@ -521,6 +559,15 @@ public sealed class WidgetPlayer : IDisposable
                 });
                 if (load.autoPlay) {
                   playbackWidget.play();
+                  // Tente novamente se o primeiro play chegou antes de a nova faixa estar pronta.
+                  setTimeout(() => {
+                    if (activeRequestId !== load.requestId || pendingLoad || manualPause ||
+                        finishSent || lastPlaying || lastPosition > 0) return;
+                    playbackWidget.isPaused(paused => {
+                      if (paused && activeRequestId === load.requestId && !pendingLoad &&
+                          !manualPause && !finishSent && !lastPlaying && !lastPosition) playbackWidget.play();
+                    });
+                  }, 2500);
                 } else {
                   emitState(false, 0);
                 }
@@ -539,6 +586,9 @@ public sealed class WidgetPlayer : IDisposable
 
                 playbackWidget.bind(SC.Widget.Events.READY, handleLoadReady);
                 playbackWidget.bind(SC.Widget.Events.PLAY, () => {
+                  if (pendingLoad) return;
+                  cancelEndCheck();
+                  finishSent = manualPause = false;
                   if (!pendingLoad) applyPausedSeek();
                   lastPlaying = true;
                   playbackWidgetPlaying = true;
@@ -549,6 +599,7 @@ public sealed class WidgetPlayer : IDisposable
                   });
                 });
                 playbackWidget.bind(SC.Widget.Events.PAUSE, () => {
+                  if (lastPlaying) checkEnd();
                   lastPlaying = false;
                   playbackWidgetPlaying = false;
                   if (pendingLoad) return;
@@ -558,18 +609,11 @@ public sealed class WidgetPlayer : IDisposable
                     if (pendingLoad || lastPlaying || pausedSeek !== null || pausedRequest !== activeRequestId) return;
                     lastPosition = Math.max(0, Number(position) || 0);
                     playbackPosition = lastPosition;
+                    checkEnd();
                     emitState(false, lastPosition);
                   });
                 });
-                playbackWidget.bind(SC.Widget.Events.FINISH, () => {
-                  if (pendingLoad) return;
-                  lastPlaying = false;
-                  playbackWidgetPlaying = false;
-                  if (lastSound) lastPosition = lastSound.durationMs;
-                  playbackPosition = lastPosition;
-                  emitState(false, lastPosition);
-                  post('finish');
-                });
+                playbackWidget.bind(SC.Widget.Events.FINISH, finishPlayback);
                 playbackWidget.bind(SC.Widget.Events.SEEK, progress => {
                   if (pendingLoad || pausedSeek !== null) return;
                   lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
@@ -581,6 +625,7 @@ public sealed class WidgetPlayer : IDisposable
                   if (pendingLoad || !lastPlaying) return;
                   lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
                   playbackPosition = lastPosition;
+                  checkEnd();
                   emitState(true, lastPosition);
                 });
                 playbackWidget.bind(SC.Widget.Events.ERROR, () => {
@@ -594,6 +639,7 @@ public sealed class WidgetPlayer : IDisposable
               }
 
               function startPlayback(message) {
+                cancelEndCheck();
                 const requestId = Number(message.requestId) || 0;
                 const autoPlay = Boolean(message.autoPlay);
                 pendingLoad = { requestId: requestId, url: message.url, autoPlay: autoPlay };
@@ -678,6 +724,7 @@ public sealed class WidgetPlayer : IDisposable
                       startProbe(message);
                       break;
                     case 'play':
+                      manualPause = false;
                       if (pendingLoad) pendingLoad.autoPlay = true;
                       else if (playbackWidget) {
                         applyPausedSeek();
@@ -685,10 +732,13 @@ public sealed class WidgetPlayer : IDisposable
                       }
                       break;
                     case 'pause':
+                      manualPause = true;
+                      cancelEndCheck();
                       if (pendingLoad) pendingLoad.autoPlay = false;
                       if (playbackWidget) playbackWidget.pause();
                       break;
                     case 'seek':
+                      cancelEndCheck();
                       if (playbackWidget && !pendingLoad) {
                         lastPosition = Math.max(0, Number(message.ms) || 0);
                         playbackPosition = lastPosition;
