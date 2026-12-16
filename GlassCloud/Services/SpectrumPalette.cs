@@ -11,6 +11,8 @@ namespace GlassCloud.Services;
 /// </summary>
 public sealed class SpectrumPalette
 {
+    public static SpectrumPalette White { get; } = new("Branco", new[] { System.Windows.Media.Colors.White, System.Windows.Media.Colors.White });
+
     /// <summary>Preset verde-água → azul → roxo → rosa → azul → verde-água.</summary>
     public static SpectrumPalette Glass { get; } = new("Preset", new[]
     {

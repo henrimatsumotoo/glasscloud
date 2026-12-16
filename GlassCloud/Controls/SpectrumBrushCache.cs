@@ -17,6 +17,7 @@ internal static class SpectrumBrushCache
 
     public static Brush Get(double width, SpectrumPalette palette)
     {
+        if (palette == SpectrumPalette.White) return Brushes.White;
         width = Math.Max(1, width);
         if (_brush is not null && Math.Abs(_width - width) < 0.5 && _palette == palette)
         {

@@ -1228,7 +1228,7 @@ public partial class MainWindow : Window
         }
 
         var useCover = CoverColorsRadio.IsChecked == true;
-        Spectrum.Palette = useCover && _coverPalette is not null ? _coverPalette : SpectrumPalette.Glass;
+        Spectrum.Palette = useCover && _coverPalette is not null ? _coverPalette : SpectrumPalette.White;
     }
 
     private void ApplyShowWidget() =>

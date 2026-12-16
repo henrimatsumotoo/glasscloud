@@ -179,6 +179,25 @@ public sealed class SpectrumSmootherTests
         Assert.Equal(colors[0], colors[^1]);
     }
 
+    [Theory]
+    [InlineData(32)]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(96)]
+    public void Layout_MirrorsEveryBandWithBassAtCenter(int count)
+    {
+        var levels = new float[count];
+        for (var band = 0; band < count; band++)
+        {
+            levels[band] = 1;
+            var bars = SpectrumLayout.Bars(count, 400, levels);
+            for (var i = 0; i < count; i++)
+                Assert.Equal(bars[i].Level, bars[count - i - 1].Level);
+            Assert.Equal(1, bars[(count + band) / 2].Level);
+            levels[band] = 0;
+        }
+    }
+
     [Fact]
     public void Layout_MirroredBarsStayInsideAndCentreOnTheLine()
     {

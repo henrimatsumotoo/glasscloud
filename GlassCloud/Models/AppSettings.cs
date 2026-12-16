@@ -49,5 +49,7 @@ public sealed class AppSettings
     /// <summary>Entre 32 e 96; valores fora disso são trazidos para a faixa ao carregar.</summary>
     public int SpectrumBarCount { get; set; } = DefaultSpectrumBars;
 
+    // O espectro espelhado começa branco mesmo para quem usava o gradiente antigo.
+    [System.Text.Json.Serialization.JsonPropertyName("MirroredSpectrumColors")]
     public SpectrumColorMode SpectrumColors { get; set; } = SpectrumColorMode.Preset;
 }

@@ -51,7 +51,12 @@ public static class SpectrumLayout
         var start = (width - painted) / 2;
         for (var index = 0; index < count; index++)
         {
-            var level = index < levels.Length ? levels[index] : 0f;
+            // Cada par espelhado representa a mesma faixa, dos graves no centro aos agudos nas pontas.
+            var distance = (count - 1) / 2 - Math.Min(index, count - 1 - index);
+            var first = 2 * distance - (count % 2);
+            var a = first >= 0 && first < levels.Length ? Clamp01(levels[first]) : 0;
+            var b = first + 1 < levels.Length ? Clamp01(levels[first + 1]) : 0;
+            var level = Math.Max(a, b);
             destination[index] = new SpectrumBar(start + index * pitch, barWidth, Clamp01(level));
         }
 

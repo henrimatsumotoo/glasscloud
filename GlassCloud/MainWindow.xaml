@@ -493,7 +493,7 @@
                                        Margin="0,0,0,7" />
                             <WrapPanel Margin="0,0,0,14">
                                 <RadioButton x:Name="PresetColorsRadio" Style="{StaticResource ChipToggle}"
-                                             GroupName="SpectrumColors" Content="Padrão" IsChecked="True" />
+                                             GroupName="SpectrumColors" Content="Branco" IsChecked="True" />
                                 <RadioButton x:Name="CoverColorsRadio" Style="{StaticResource ChipToggle}"
                                              GroupName="SpectrumColors" Content="Cor da capa" />
                             </WrapPanel>

@@ -22,7 +22,7 @@ public sealed class SpectrumView : FrameworkElement
 
     public static readonly DependencyProperty PaletteProperty = DependencyProperty.Register(
         nameof(Palette), typeof(SpectrumPalette), typeof(SpectrumView),
-        new FrameworkPropertyMetadata(SpectrumPalette.Glass, FrameworkPropertyMetadataOptions.AffectsRender, OnPaletteChanged));
+        new FrameworkPropertyMetadata(SpectrumPalette.White, FrameworkPropertyMetadataOptions.AffectsRender, OnPaletteChanged));
 
     private readonly float[] _levels = new float[SpectrumSmoother.MaxBars];
     private readonly SpectrumBar[] _bars = new SpectrumBar[SpectrumSmoother.MaxBars];
