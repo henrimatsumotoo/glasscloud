@@ -22,7 +22,7 @@ public sealed class SettingsStoreTests : IDisposable
             },
             CurrentIndex = 1,
             Volume = 42,
-            ShowWidget = false,
+            ShowWidget = true,
             AmbientGlow = false,
             Repeat = RepeatMode.One,
             Shuffle = true
@@ -36,7 +36,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal("https://soundcloud.com/a/b", loaded.Queue[1].PermalinkUrl);
         Assert.Equal(1, loaded.CurrentIndex);
         Assert.Equal(42, loaded.Volume);
-        Assert.False(loaded.ShowWidget);
+        Assert.True(loaded.ShowWidget);
         Assert.False(loaded.AmbientGlow);
         Assert.Equal(RepeatMode.One, loaded.Repeat);
         Assert.True(loaded.Shuffle);
@@ -50,7 +50,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Empty(loaded.Queue);
         Assert.Equal(-1, loaded.CurrentIndex);
         Assert.Equal(70, loaded.Volume);
-        Assert.True(loaded.ShowWidget);
+        Assert.False(loaded.ShowWidget);
         Assert.True(loaded.AmbientGlow);
         Assert.Equal(RepeatMode.Off, loaded.Repeat);
         Assert.False(loaded.Shuffle);
@@ -66,7 +66,7 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.Empty(loaded.Queue);
         Assert.Equal(70, loaded.Volume);
-        Assert.True(loaded.ShowWidget);
+        Assert.False(loaded.ShowWidget);
     }
 
     [Fact]
@@ -187,6 +187,34 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.Equal(SpectrumSourceKind.Simulated, sanitized.SpectrumSource);
         Assert.Equal(SpectrumColorMode.Preset, sanitized.SpectrumColors);
+    }
+
+    [Fact]
+    public void FavoritesSurviveClearingQueueAndReopening()
+    {
+        var track = new Track { Id = "7", PermalinkUrl = "https://soundcloud.com/example/track" };
+        var settings = new AppSettings { Queue = [track], Favorites = [track] };
+        SettingsStore.Save(FilePath, settings);
+        var loaded = SettingsStore.Load(FilePath);
+        loaded.Queue.Clear();
+        SettingsStore.Save(FilePath, loaded);
+        loaded = SettingsStore.Load(FilePath);
+        Assert.Empty(loaded.Queue);
+        Assert.Equal("7", Assert.Single(loaded.Favorites).Id);
+    }
+
+    [Fact]
+    public void FavoritesDropDuplicatesAndInvalidEntriesWithoutChangingQueue()
+    {
+        var track = new Track { PermalinkUrl = "https://soundcloud.com/test/one" };
+        var alternate = new Track { PermalinkUrl = track.PermalinkUrl + "/?share=1" };
+        var settings = SettingsStore.Sanitize(new AppSettings
+        {
+            Favorites = [track, alternate, new Track(), null!],
+            Queue = [track, alternate]
+        });
+        Assert.Same(track, Assert.Single(settings.Favorites));
+        Assert.Equal(2, settings.Queue.Count);
     }
 
     public void Dispose()

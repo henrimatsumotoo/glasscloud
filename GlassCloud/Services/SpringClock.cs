@@ -1,6 +1,3 @@
-using System.Windows.Threading;
-using GlassCloud.Services;
-
 namespace GlassCloud.Services;
 
 /// <summary>
@@ -8,13 +5,7 @@ namespace GlassCloud.Services;
 /// </summary>
 public sealed class SpringClock : IDisposable
 {
-    private readonly SpringAnimator _animator;
-
-    public SpringClock()
-    {
-        var timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
-        _animator = new SpringAnimator(timer);
-    }
+    private readonly SpringAnimator _animator = new();
 
     public SpringAnimator Animator => _animator;
 

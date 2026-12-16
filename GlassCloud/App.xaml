@@ -4,33 +4,48 @@
              StartupUri="MainWindow.xaml"
              ShutdownMode="OnMainWindowClose">
     <Application.Resources>
-        <SolidColorBrush x:Key="TextBrush" Color="#F7F7FB" />
-        <SolidColorBrush x:Key="MutedTextBrush" Color="#A7A8B7" />
-        <SolidColorBrush x:Key="AccentBrush" Color="#B8A5FF" />
-        <SolidColorBrush x:Key="AccentDarkBrush" Color="#8070C5" />
-        <SolidColorBrush x:Key="SurfaceBrush" Color="#6620242E" />
-        <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#88313942" />
-        <SolidColorBrush x:Key="HairlineBrush" Color="#24FFFFFF" />
-        <LinearGradientBrush x:Key="GlassFill" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#3DFFFFFF" Offset="0" />
-            <GradientStop Color="#18FFFFFF" Offset="0.45" />
-            <GradientStop Color="#24141721" Offset="1" />
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="GlassStroke" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#65FFFFFF" Offset="0" />
-            <GradientStop Color="#16FFFFFF" Offset="0.55" />
-            <GradientStop Color="#32B8A5FF" Offset="1" />
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="CoverFallback" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#665B50A5" Offset="0" />
-            <GradientStop Color="#332D4164" Offset="0.48" />
-            <GradientStop Color="#191C29" Offset="1" />
-        </LinearGradientBrush>
+        <FontFamily x:Key="BodyFont">pack://application:,,,/GlassCloud;component/Fonts/#Geist</FontFamily>
+        <SolidColorBrush x:Key="TextBrush" Color="#FAFAFA" />
+        <SolidColorBrush x:Key="MutedTextBrush" Color="#ADADAF" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="AccentDarkBrush" Color="#696969" />
+        <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#2AFFFFFF" />
+        <SolidColorBrush x:Key="GlassFill" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="GlassStroke" Color="#21FFFFFF" />
+        <SolidColorBrush x:Key="CoverFallback" Color="#222224" />
         <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
         <Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
             <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+
+
+        <Style x:Key="LibraryTab" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Surface" CornerRadius="12" Background="Transparent"
+                                BorderThickness="1" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#15FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="GlassCard" TargetType="Border">
@@ -48,7 +63,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="14,9" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -60,10 +75,12 @@
                                               Margin="{TemplateBinding Padding}" />
                         </Border>
                         <ControlTemplate.Triggers>
+
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Border" Property="Background" Value="{StaticResource SurfaceHoverBrush}" />
                                 <Setter TargetName="Border" Property="BorderBrush" Value="#50FFFFFF" />
                             </Trigger>
+
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Border" Property="Opacity" Value="0.72" />
                             </Trigger>
@@ -84,6 +101,15 @@
             <Setter Property="Padding" Value="0" />
         </Style>
 
+        <Style x:Key="ToolbarButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Margin" Value="5,0,0,0" />
+            <Setter Property="Background" Value="#0FFFFFFF" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+        </Style>
+
         <Style x:Key="RowActionButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
             <Setter Property="Width" Value="26" />
             <Setter Property="Height" Value="26" />
@@ -94,13 +120,14 @@
         </Style>
 
         <Style x:Key="LinkTextBox" TargetType="TextBox">
+            <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-            <Setter Property="Background" Value="#5010131C" />
+            <Setter Property="Background" Value="#50000000" />
             <Setter Property="BorderBrush" Value="#25FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
             <Setter Property="SelectionBrush" Value="{StaticResource AccentDarkBrush}" />
-            <Setter Property="Padding" Value="16,13" />
+            <Setter Property="Padding" Value="14,0" />
             <Setter Property="FontSize" Value="14" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template">
@@ -109,12 +136,12 @@
                         <Border x:Name="Border" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="15">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+                            <ScrollViewer x:Name="PART_ContentHost" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Border" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-                                <Setter TargetName="Border" Property="Background" Value="#70171A25" />
+                                <Setter TargetName="Border" Property="Background" Value="#50000000" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -141,8 +168,8 @@
                                 <Setter TargetName="Border" Property="Background" Value="#16FFFFFF" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Border" Property="Background" Value="#25B8A5FF" />
-                                <Setter TargetName="Border" Property="BorderBrush" Value="#45B8A5FF" />
+                                <Setter TargetName="Border" Property="Background" Value="#1DFFFFFF" />
+                                <Setter TargetName="Border" Property="BorderBrush" Value="#2AFFFFFF" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -156,11 +183,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
-                        <Ellipse Fill="#F7F3FF">
-                            <Ellipse.Effect>
-                                <DropShadowEffect Color="#B8A5FF" BlurRadius="9" ShadowDepth="0" Opacity="0.65" />
-                            </Ellipse.Effect>
-                        </Ellipse>
+                        <Ellipse Fill="White" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -170,7 +193,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RepeatButton">
-                        <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}" />
+                        <Border Height="6" CornerRadius="3" Background="{TemplateBinding Background}" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -204,7 +227,7 @@
         </Style>
 
         <Style TargetType="ToolTip">
-            <Setter Property="Background" Value="#F0222531" />
+            <Setter Property="Background" Value="#F01A1A1A" />
             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
             <Setter Property="BorderBrush" Value="#30FFFFFF" />
             <Setter Property="Padding" Value="9,6" />
@@ -228,10 +251,38 @@
                                 <Setter TargetName="Chip" Property="Background" Value="{StaticResource SurfaceHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Chip" Property="Background" Value="#38B8A5FF" />
-                                <Setter TargetName="Chip" Property="BorderBrush" Value="#70B8A5FF" />
+                                <Setter TargetName="Chip" Property="Background" Value="#1DFFFFFF" />
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="#2AFFFFFF" />
                                 <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PopButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Face" Background="Transparent" CornerRadius="26">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Face" Property="Background" Value="#232323" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Face" Property="Opacity" Value=".65" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Face" Property="Opacity" Value=".4" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

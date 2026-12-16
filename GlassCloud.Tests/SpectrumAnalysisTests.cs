@@ -88,6 +88,56 @@ public sealed class SpectrumAnalysisTests
     }
 
     [Fact]
+    public void MagnitudeBands_ConcentratesAPureToneInItsOwnBand()
+    {
+        const int size = 2048;
+        const int sampleRate = 48000;
+        const int frequency = 1000;
+        var samples = new float[size];
+        for (var index = 0; index < size; index++)
+        {
+            samples[index] = (float)(0.8 * Math.Sin(2 * Math.PI * frequency * index / sampleRate));
+        }
+
+        var windowed = new float[size];
+        SpectrumAnalysis.Hann(samples, windowed);
+        var complex = new NAudio.Dsp.Complex[size];
+        var bands = SpectrumAnalysis.LogBands(sampleRate, size, 64);
+        var levels = new float[64];
+
+        SpectrumAnalysis.MagnitudeBands(complex, windowed, 11, bands, levels, 64);
+
+        // O pico tem de cair na banda que cobre 1 kHz.
+        var expected = Array.FindIndex(bands, band => { var hz = (band.StartBin + band.EndBin) / 2.0 * sampleRate / size; return Math.Abs(hz - frequency) < 60; });
+        var loudest = 0;
+        for (var index = 1; index < levels.Length; index++)
+        {
+            if (levels[index] > levels[loudest])
+            {
+                loudest = index;
+            }
+        }
+
+        Assert.InRange(expected, 0, 63);
+        Assert.Equal(expected, loudest);
+        Assert.True(levels[loudest] > 0.5f, $"a banda do tom deveria estar cheia, veio {levels[loudest]}");
+        Assert.True(levels[0] < 0.3f, $"as bandas graves deveriam ficar baixas, veio {levels[0]}");
+    }
+
+    [Fact]
+    public void MagnitudeBands_SilenceStaysNearTheFloor()
+    {
+        const int size = 2048;
+        var complex = new NAudio.Dsp.Complex[size];
+        var bands = SpectrumAnalysis.LogBands(48000, size, 32);
+        var levels = new float[32];
+
+        SpectrumAnalysis.MagnitudeBands(complex, new float[size], 11, bands, levels, 32);
+
+        Assert.All(levels, level => Assert.Equal(0, level));
+    }
+
+    [Fact]
     public void DominantColor_PicksTheSaturatedColour()
     {
         // 8x8: metade vermelha viva, metade cinza; o vermelho tem de ganhar.

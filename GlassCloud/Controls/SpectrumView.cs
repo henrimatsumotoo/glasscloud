@@ -12,9 +12,6 @@ namespace GlassCloud.Controls;
 /// </summary>
 public sealed class SpectrumView : FrameworkElement
 {
-    /// <summary>Taxa de quadros do espectro; acima disso o ganho visual é nulo e o custo sobe.</summary>
-    public const double FrameRate = 60;
-
     public static readonly DependencyProperty BarCountProperty = DependencyProperty.Register(
         nameof(BarCount), typeof(int), typeof(SpectrumView),
         new FrameworkPropertyMetadata(64, FrameworkPropertyMetadataOptions.AffectsRender, OnBarCountChanged));
@@ -28,8 +25,9 @@ public sealed class SpectrumView : FrameworkElement
         new FrameworkPropertyMetadata(SpectrumPalette.Glass, FrameworkPropertyMetadataOptions.AffectsRender, OnPaletteChanged));
 
     private readonly float[] _levels = new float[SpectrumSmoother.MaxBars];
+    private readonly SpectrumBar[] _bars = new SpectrumBar[SpectrumSmoother.MaxBars];
     private readonly SpectrumSmoother _smoother = new();
-    private long _lastTick;
+    private TimeSpan? _lastTick;
     private bool _attached;
 
     public SpectrumView()
@@ -73,7 +71,8 @@ public sealed class SpectrumView : FrameworkElement
         }
 
         var count = BarCount;
-        DrawBars(drawingContext, SpectrumLayout.Bars(count, width, _levels.AsSpan(0, count)), height);
+        var bars = SpectrumLayout.Fill(_bars.AsSpan(0, count), count, width, _levels);
+        DrawBars(drawingContext, bars, height);
     }
 
     private void DrawBars(DrawingContext drawingContext, Span<SpectrumBar> bars, double height)
@@ -115,7 +114,7 @@ public sealed class SpectrumView : FrameworkElement
         {
             if (!_attached)
             {
-                _lastTick = Environment.TickCount64;
+                _lastTick = null;
                 _attached = true;
                 CompositionTarget.Rendering += OnRendering;
                 AnimatingChanged?.Invoke(this, EventArgs.Empty);
@@ -149,13 +148,9 @@ public sealed class SpectrumView : FrameworkElement
     {
         var source = SpectrumSource;
 
-        var now = Environment.TickCount64;
-        var seconds = Math.Clamp((now - _lastTick) / 1000.0, 1e-3, 0.25);
-        if (seconds < 1.0 / FrameRate - 1e-4)
-        {
-            return;
-        }
-
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        if (_lastTick == now) return;
+        var seconds = _lastTick is { } last ? Math.Clamp((now - last).TotalSeconds, .001, .25) : 1d / 60;
         _lastTick = now;
         var levels = _levels.AsSpan(0, BarCount);
 

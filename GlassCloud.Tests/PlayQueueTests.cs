@@ -16,6 +16,56 @@ public class PlayQueueTests
     }
 
     [Fact]
+    public void PreviousAfterShuffleWrapReturnsLastPlayedTrack()
+    {
+        var queue = CreateQueue(4, seed: 3);
+        queue.Shuffle = true;
+        queue.Repeat = RepeatMode.All;
+        queue.Select(0);
+        for (var i = 1; i < queue.Items.Count; i++) queue.Next();
+        var last = queue.Current;
+        var first = queue.Next();
+        Assert.NotSame(last, first);
+        Assert.Same(last, queue.Previous());
+        Assert.Same(first, queue.Next());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(7)]
+    [InlineData(12)]
+    public void ShuffleRepeatAllVisitsEveryTrackInEachCycle(int seed)
+    {
+        var queue = CreateQueue(5, seed);
+        queue.Shuffle = true;
+        queue.Repeat = RepeatMode.All;
+        var current = queue.Select(0);
+        for (var cycle = 0; cycle < 8; cycle++)
+        {
+            var seen = new HashSet<Track>();
+            for (var position = 0; position < queue.Items.Count; position++)
+            {
+                Assert.NotNull(current);
+                Assert.True(seen.Add(current));
+                var next = queue.Next(fromFinish: true);
+                Assert.NotSame(current, next);
+                current = next;
+            }
+        }
+    }
+
+    [Fact]
+    public void ShuffleBeforeFirstImportLeavesSelectionToCaller()
+    {
+        var queue = new PlayQueue { Shuffle = true };
+        var first = new Track { Title = "Primeira" };
+        queue.Add(first);
+        Assert.Null(queue.Current);
+        Assert.Same(first, queue.Select(0));
+    }
+
+    [Fact]
     public void AdvancesAndStopsAtTheEndWithoutRepeat()
     {
         var queue = CreateQueue(3);

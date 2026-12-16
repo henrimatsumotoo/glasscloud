@@ -20,16 +20,18 @@ public partial class MainWindow : Window
     private const double PreviousRestartThresholdMs = 3000;
 
     private readonly PlayQueue _queue = new();
-    private readonly DispatcherTimer _queueScrollTimer;
-    private readonly DispatcherTimer _progressTimer;
+    private readonly SpringAnimator.SpringTrack _scroll;
+    private readonly DispatcherTimer _sleepDisplayTimer;
     private readonly DispatcherTimer _settingsTimer;
     private readonly AppSettings _settings;
     private readonly WidgetPlayer _player;
     private ScrollViewer? _queueScrollViewer;
-    private double _scrollDestination;
+    private bool _scrolling;
     private double _latestPositionMs;
     private double _durationMs;
-    private DateTimeOffset _lastProgressAt = DateTimeOffset.UtcNow;
+    private long _lastProgressAt = Stopwatch.GetTimestamp();
+    private long _lastProgressFrame;
+    private double _shownElapsed = -1, _shownRemaining = -1;
     private bool _isPlaying;
     private bool _syncingProgress;
     private bool _userSeeking;
@@ -37,6 +39,7 @@ public partial class MainWindow : Window
     private bool _closingAnimation;
     private bool _allowClose;
     private bool _importing;
+    private bool _summaryPending;
     private int _playId;
     private int _activeRequestId = -1;
     private bool _playerReady;
@@ -45,6 +48,7 @@ public partial class MainWindow : Window
     private NowPlayingState? _nowPlaying;
     private NowPlayingState? _nowPlayingHold;
     private readonly SimulatedSpectrumSource _spectrumSource = new();
+    private readonly LoopbackSpectrumSource _loopbackSource = new();
     private SpectrumPalette? _coverPalette;
     private DateTimeOffset _loadingSince;
     private readonly DispatcherTimer _loadingTimer = new() { Interval = TimeSpan.FromMilliseconds(550) };
@@ -53,13 +57,20 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         QueueList.ItemsSource = _queue.Items;
+        QueueTab.Checked += LibraryTab_Checked;
+        FavoritesTab.Checked += LibraryTab_Checked;
         _queue.Items.CollectionChanged += QueueItems_CollectionChanged;
 
-        _queueScrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _queueScrollTimer.Tick += QueueScrollTimer_Tick;
-        _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        _progressTimer.Tick += ProgressTimer_Tick;
-        _progressTimer.Start();
+        _scroll = _motionClock.Track(.31, .9);
+        _motionClock.Bind(now =>
+        {
+            if (!_scrolling || _queueScrollViewer is null) return;
+            _queueScrollViewer.ScrollToVerticalOffset(_scroll.Evaluate(now));
+            _scrolling = !_scroll.IsSettled(now);
+        });
+        _sleepDisplayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(.5) };
+        _sleepDisplayTimer.Tick += (_, _) => UpdateSleepTimer();
+        _sleepDisplayTimer.Start();
 
         _player = new WidgetPlayer(PlayerWebView);
         _player.Ready += Player_Ready;
@@ -112,8 +123,13 @@ public partial class MainWindow : Window
         UpdateQueueSummary();
         RestoreSettings();
         IsVisibleChanged += (_, _) => RefreshSpectrum();
-        Closing += (_, _) => Spectrum.SpectrumSource = null;
+        Closing += (_, _) =>
+        {
+            Spectrum.SpectrumSource = null;
+            _loopbackSource.Stop();
+        };
         InitializeButtonMotion();
+        InitializePlayerMotion();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -135,12 +151,12 @@ public partial class MainWindow : Window
             var result = DwmSetWindowAttribute(handle, 38, ref acrylicBackdrop, sizeof(int));
             if (result != 0)
             {
-                AcrylicFallback.Background = new SolidColorBrush(Color.FromRgb(23, 25, 34));
+                AcrylicFallback.Background = new SolidColorBrush(Color.FromRgb(11, 11, 12));
             }
         }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or ExternalException)
         {
-            AcrylicFallback.Background = new SolidColorBrush(Color.FromRgb(23, 25, 34));
+            AcrylicFallback.Background = new SolidColorBrush(Color.FromRgb(11, 11, 12));
         }
     }
 
@@ -195,12 +211,15 @@ public partial class MainWindow : Window
     };
 
     private void Window_Closing(object? sender, CancelEventArgs e)
-    {        if (_allowClose)
+    {
+        if (_allowClose)
         {
             _settingsTimer.Stop();
             SaveSettingsNow();
-            _queueScrollTimer.Stop();
-            _progressTimer.Stop();
+            _sleepDisplayTimer.Stop();
+            _playLoaderDelay.Stop();
+            CompositionTarget.Rendering -= ProgressFrame;
+            _motionClock.Dispose();
             _player.Dispose();
             return;
         }
@@ -238,9 +257,14 @@ public partial class MainWindow : Window
     /// </summary>
     private void RefreshSpectrum()
     {
-        _spectrumSource.Suspend = WindowState == WindowState.Minimized || !IsVisible;
+        var hidden = _compact || WindowState == WindowState.Minimized || !IsVisible;
+        _spectrumSource.Suspend = hidden;
         _spectrumSource.IsPlaying = _isPlaying || _player.IsDocumentPlayingAudio;
         _spectrumSource.Volume = VolumeSlider.Value / 100;
+        _loopbackSource.Suspend = hidden;
+        _loopbackSource.IsPlaying = _spectrumSource.IsPlaying;
+
+        // A fonte simulada ou real segue o mesmo interruptor; a seleção vive em ApplySpectrumSource.
         Spectrum.Wake();
     }
 
@@ -258,7 +282,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        SetPlayLoader(_isPlaying);
         ArmPlayLoader();
         try
         {
@@ -266,7 +289,7 @@ public partial class MainWindow : Window
             {
                 // O widget continua um instante tocando: a interface já mostra a pausa pedida.
                 HoldNowPlaying(false);
-                StartLoadingMonitor(_loadedTrack ?? _queue.Current ?? new Track());
+                StartLoadingMonitor();
                 await _player.PauseAsync();
                 return;
             }
@@ -285,7 +308,7 @@ public partial class MainWindow : Window
             }
 
             HoldNowPlaying(true);
-            StartLoadingMonitor(_loadedTrack!);
+            StartLoadingMonitor();
             await _player.PlayAsync();
         }
         catch (Exception exception)
@@ -307,7 +330,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _nowPlaying = (_nowPlaying ?? NowPlayingState.Loaded(_loadedTrack)).With(playing: playing);
+        _nowPlaying = (_nowPlaying ?? NowPlayingState.Loaded(_loadedTrack)).With(playing: playing, positionMs: _latestPositionMs);
         _nowPlayingHold = _nowPlaying;
         SetPlaying(playing);
     }
@@ -324,25 +347,24 @@ public partial class MainWindow : Window
 
             _activeRequestId = requestId;
             _loadedTrack = track;
-            _nowPlaying = NowPlayingState.Loaded(track);
+            _nowPlaying = NowPlayingState.Loaded(track).With(playing: autoPlay);
             _nowPlayingHold = autoPlay ? _nowPlaying : null;
             ShowTrack(track);
             _latestPositionMs = 0;
-            _lastProgressAt = DateTimeOffset.UtcNow;
+            _lastProgressAt = Stopwatch.GetTimestamp();
             _durationMs = track.DurationMs;
             UpdateProgress(0);
             SetPlaying(autoPlay);
-            QueueList.SelectedItem = track;
-            QueueList.ScrollIntoView(track);
+            SelectCurrentInLibrary(scroll: true);
             if (!autoPlay)
             {
-                StatusText.Text = "Pronta para tocar. Pressione play.";
+                StatusText.Text = "Pronta para tocar.";
             }
 
             ScheduleSettingsSave();
             if (autoPlay)
             {
-                StartLoadingMonitor(track);
+                StartLoadingMonitor();
             }
         }
         catch (Exception exception)
@@ -356,22 +378,12 @@ public partial class MainWindow : Window
 
     private void AnimateCover(bool playing)
     {
-        if (playing)
+        var scale = new DoubleAnimation(playing ? 1.0 : .965, TimeSpan.FromMilliseconds(260))
         {
-            var breathing = new DoubleAnimation(1, 1.025, TimeSpan.FromSeconds(1.8))
-            {
-                AutoReverse = true,
-                RepeatBehavior = RepeatBehavior.Forever,
-                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-            };
-            CoverScale.BeginAnimation(ScaleTransform.ScaleXProperty, breathing);
-            CoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, breathing);
-            return;
-        }
-
-        var settle = new DoubleAnimation(1, TimeSpan.FromMilliseconds(260));
-        CoverScale.BeginAnimation(ScaleTransform.ScaleXProperty, settle);
-        CoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, settle);
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        CoverScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
+        CoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
     }
 
     private void Player_Ready(object? sender, int requestId)
@@ -380,13 +392,9 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Depois de mandar tocar, o widget pode ficar em silêncio enquanto carrega a faixa e o
-    /// SoundCloud agenda a reprodução para o próximo ciclo da batida. Enquanto nada acontece,
-    /// Depois de mandar tocar ou pausar, o widget pode ficar um instante em silêncio (carregando
-    /// a faixa, ou só reagindo no próximo ciclo da batida). Enquanto isso a interface mostra o que
-    /// pedimos e a barra fica parada; o primeiro evento do widget desfaz essa pausa visual.
+    /// Confirma o estado solicitado enquanto o SoundCloud carrega a faixa.
     /// </summary>
-    private void StartLoadingMonitor(Track track)
+    private void StartLoadingMonitor()
     {
         _loadingSince = DateTimeOffset.UtcNow;
         _loadingTimer.Stop();
@@ -396,19 +404,26 @@ public partial class MainWindow : Window
     private async void LoadingTimer_Tick(object? sender, EventArgs e)
     {
         var elapsed = DateTimeOffset.UtcNow - _loadingSince;
-        if (_nowPlayingHold is null || elapsed > TimeSpan.FromSeconds(20))
+        var pending = _nowPlayingHold;
+        if (pending is null || elapsed > TimeSpan.FromSeconds(20))
         {
             _loadingTimer.Stop();
+            if (pending is not null)
+            {
+                _nowPlayingHold = null;
+                SetPlaying(_player.IsDocumentPlayingAudio);
+                StatusText.Text = "O SoundCloud demorou para responder. Tente novamente.";
+            }
             return;
         }
 
-        var expected = _nowPlayingHold.Playing;
+        var expected = pending.Playing;
 
         // Pergunta o estado ao próprio widget: não gera evento, só confirma o que queremos.
         try
         {
             var state = await _player.QueryStateAsync();
-            if (_nowPlayingHold is null)
+            if (!ReferenceEquals(_nowPlayingHold, pending))
             {
                 return;
             }
@@ -419,7 +434,7 @@ public partial class MainWindow : Window
                 _nowPlayingHold = null;
                 _loadingTimer.Stop();
                 _latestPositionMs = expected ? state.PositionMs : _latestPositionMs;
-                _lastProgressAt = DateTimeOffset.UtcNow;
+                _lastProgressAt = Stopwatch.GetTimestamp();
                 SetPlaying(expected);
                 if (expected)
                 {
@@ -456,11 +471,13 @@ public partial class MainWindow : Window
         CurrentTitleText.Text = string.IsNullOrWhiteSpace(track.Title) ? "Faixa sem título" : track.Title;
         CurrentArtistText.Text = string.IsNullOrWhiteSpace(track.Artist) ? "Artista não informado" : track.Artist;
         _durationMs = track.DurationMs;
-        DurationText.Text = FormatTime(_durationMs);
+        DurationText.ToolTip = FormatTime(_durationMs);
+        UpdateTimeLabels(ProgressSlider.Value);
         AttributionLink.NavigateUri = Uri.TryCreate(track.PermalinkUrl, UriKind.Absolute, out var uri)
             ? uri
             : null;
         UpdateArtwork(track.ArtUrl);
+        RefreshFavorite();
     }
 
     private void Player_StateChanged(object? sender, WidgetEventArgs<WidgetState> e)
@@ -470,7 +487,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        // O widget fala por si: o estado dele passa a valer (fim do hold, que cobre só o silêncio da carga).
+        // O último progresso pode chegar depois do clique em pausar.
+        if (_nowPlayingHold is { Playing: false } && e.Value.Playing) return;
         _nowPlayingHold = null;
         _latestPositionMs = e.Value.PositionMs;
         if (e.Value.DurationMs > 0)
@@ -478,11 +496,12 @@ public partial class MainWindow : Window
             _durationMs = e.Value.DurationMs;
         }
 
-        _lastProgressAt = DateTimeOffset.UtcNow;
-        SetPlaying(e.Value.Playing);
+        _lastProgressAt = Stopwatch.GetTimestamp();
+        if (_isPlaying != e.Value.Playing) SetPlaying(e.Value.Playing);
         if (!_userSeeking)
         {
-            UpdateProgress(_latestPositionMs);
+            if (!_isPlaying || Math.Abs(ProgressSlider.Value - _latestPositionMs) > 500)
+                UpdateProgress(_latestPositionMs);
         }
     }
 
@@ -503,7 +522,7 @@ public partial class MainWindow : Window
             if (_queue.Repeat == RepeatMode.One)
             {
                 _latestPositionMs = 0;
-                _lastProgressAt = DateTimeOffset.UtcNow;
+                _lastProgressAt = Stopwatch.GetTimestamp();
                 UpdateProgress(0);
                 await _player.SeekAsync(0);
                 await _player.PlayAsync();
@@ -516,7 +535,7 @@ public partial class MainWindow : Window
                 SetPlaying(false);
                 _latestPositionMs = _durationMs;
                 UpdateProgress(_durationMs);
-                StatusText.Text = "Fim da fila. Cole outro link ou ligue o repeat.";
+                StatusText.Text = "Fim da fila.";
                 return;
             }
 
@@ -541,18 +560,30 @@ public partial class MainWindow : Window
 
     private void SetPlaying(bool playing)
     {
+        var changed = _isPlaying != playing;
         _isPlaying = playing;
+        PlaybackLabel.Text = playing ? "Agora tocando" : _loadedTrack is null ? "Player" : "Em pausa";
 
         // A fonte simulada segue o estado de reprodução do widget (e o próprio WebView2, quando diz).
         // A view só anima com fonte ativa, então cada mudança de estado a acorda.
         _spectrumSource.IsPlaying = playing || _player.IsDocumentPlayingAudio;
+        _loopbackSource.IsPlaying = _spectrumSource.IsPlaying;
         Spectrum.Wake();
-        _playGlyph = playing ? "\uE769" : "\uE768";
-        ApplyPlayGlyph();
-        AnimateCover(playing);
+
+        if (changed)
+        {
+            if (playing)
+            {
+                _lastProgressFrame = Stopwatch.GetTimestamp();
+                CompositionTarget.Rendering += ProgressFrame;
+            }
+            else CompositionTarget.Rendering -= ProgressFrame;
+            _pauseMorph.SetTarget(playing ? 1 : 0);
+            AnimateCover(playing);
+        }
         if (playing)
         {
-            StatusText.Text = "Tocando pelo widget oficial do SoundCloud.";
+            StatusText.Text = "Tocando no SoundCloud.";
             StatusText.ToolTip = null;
         }
         else if (_loadedTrack is not null)
@@ -564,6 +595,8 @@ public partial class MainWindow : Window
 
     private void UpdateArtwork(string artworkUrl)
     {
+        _coverPalette = null;
+        ApplySpectrumPalette();
         var candidate = ArtworkUrl.Upgrade(artworkUrl);
         if (string.IsNullOrWhiteSpace(candidate) || !Uri.TryCreate(candidate, UriKind.Absolute, out var uri))
         {
@@ -576,6 +609,11 @@ public partial class MainWindow : Window
         try
         {
             var image = new BitmapImage();
+            image.DownloadCompleted += (_, _) => UpdateCoverPalette(image);
+            image.DownloadFailed += (_, _) =>
+            {
+                if (CurrentArtworkImage.Source == image) UpdateArtwork(string.Empty);
+            };
             image.BeginInit();
             image.UriSource = uri;
             image.CacheOption = BitmapCacheOption.OnLoad;
@@ -584,6 +622,7 @@ public partial class MainWindow : Window
             CurrentArtworkImage.Source = image;
             AmbientImage.Source = image;
             CoverFallbackIcon.Visibility = Visibility.Collapsed;
+            if (!image.IsDownloading) UpdateCoverPalette(image);
         }
         catch (Exception exception) when (exception is IOException or NotSupportedException or UriFormatException)
         {
@@ -593,27 +632,50 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ProgressTimer_Tick(object? sender, EventArgs e)
+    private void UpdateCoverPalette(BitmapImage image)
     {
-        if (!_isPlaying || _userSeeking)
+        if (CurrentArtworkImage.Source != image || image.PixelWidth == 0 || image.PixelHeight == 0) return;
+        try
         {
-            return;
+            // Reduz a capa a uma amostra de cor sem percorrer todos os pixels em C#.
+            var sample = new TransformedBitmap(image,
+                new ScaleTransform(1d / image.PixelWidth, 1d / image.PixelHeight));
+            var rgb = new FormatConvertedBitmap(sample, PixelFormats.Bgr32, null, 0);
+            var pixel = new byte[4];
+            rgb.CopyPixels(new Int32Rect(0, 0, 1, 1), pixel, 4, 0);
+            _coverPalette = SpectrumPalette.FromDominant(Color.FromRgb(pixel[2], pixel[1], pixel[0]));
+            ApplySpectrumPalette();
         }
-
-        // Carregando: a barra fica parada na posição pedida, sem inventar tempo.
-        if (_nowPlayingHold is not null)
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or ArgumentException or IOException or COMException)
         {
-            UpdateProgress(_nowPlayingHold.PositionMs);
-            return;
+            // A capa pode continuar visível mesmo quando a conversão de cores falha.
+            _coverPalette = null;
+            ApplySpectrumPalette();
         }
+    }
 
-        var interpolated = _latestPositionMs + (DateTimeOffset.UtcNow - _lastProgressAt).TotalMilliseconds;
-        if (_durationMs > 0)
-        {
-            interpolated = Math.Min(interpolated, _durationMs);
-        }
+    private void ProgressFrame(object? sender, EventArgs e)
+    {
+        if (_userSeeking || _nowPlayingHold is not null || WindowState == WindowState.Minimized) return;
+        var now = Stopwatch.GetTimestamp();
+        var target = _latestPositionMs + Stopwatch.GetElapsedTime(_lastProgressAt, now).TotalMilliseconds;
+        var dt = Stopwatch.GetElapsedTime(_lastProgressFrame, now).TotalMilliseconds;
+        _lastProgressFrame = now;
+        // Amortece pequenas variações na entrega dos eventos de áudio sem atrasar saltos de faixa.
+        var predicted = ProgressSlider.Value + dt;
+        if (dt < 100 && Math.Abs(predicted - target) < 150)
+            target += (predicted - target) * Math.Exp(-dt / 150);
+        UpdateProgress(_durationMs > 0 ? Math.Min(target, _durationMs) : 0);
+    }
 
-        UpdateProgress(interpolated);
+    private void UpdateTimeLabels(double positionMs)
+    {
+        var elapsed = Math.Round(positionMs / 1000);
+        var remaining = Math.Round(Math.Max(0, _durationMs - positionMs) / 1000);
+        if (_shownElapsed != elapsed) PositionText.Text = FormatTime(positionMs);
+        if (_shownRemaining != remaining) DurationText.Text = "−" + FormatTime(Math.Max(0, _durationMs - positionMs));
+        _shownElapsed = elapsed;
+        _shownRemaining = remaining;
     }
 
     private void UpdateProgress(double positionMs)
@@ -624,12 +686,12 @@ public partial class MainWindow : Window
             ProgressSlider.Maximum = _durationMs > 0 ? _durationMs : 100;
             ProgressSlider.Value = Math.Clamp(positionMs, 0, ProgressSlider.Maximum);
             ProgressSlider.IsEnabled = _durationMs > 0;
-            PositionText.Text = FormatTime(positionMs);
-            DurationText.Text = FormatTime(_durationMs);
+            UpdateTimeLabels(positionMs);
         }
         finally
         {
             _syncingProgress = false;
+            UpdateRail();
         }
     }
 
@@ -686,7 +748,7 @@ public partial class MainWindow : Window
     {
         SetSliderFromPoint(ProgressSlider, position);
         _latestPositionMs = ProgressSlider.Value;
-        PositionText.Text = FormatTime(_latestPositionMs);
+        UpdateTimeLabels(_latestPositionMs);
     }
 
     private async void ProgressSlider_KeyUp(object sender, KeyEventArgs e)
@@ -694,7 +756,7 @@ public partial class MainWindow : Window
         if (e.Key is Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
             _latestPositionMs = ProgressSlider.Value;
-            PositionText.Text = FormatTime(_latestPositionMs);
+            UpdateTimeLabels(_latestPositionMs);
             await SeekFromSliderAsync();
         }
     }
@@ -707,8 +769,15 @@ public partial class MainWindow : Window
         }
 
         _latestPositionMs = ProgressSlider.Value;
-        _lastProgressAt = DateTimeOffset.UtcNow;
-        await _player.SeekAsync(_latestPositionMs);
+        _lastProgressAt = Stopwatch.GetTimestamp();
+        try
+        {
+            await _player.SeekAsync(_latestPositionMs);
+        }
+        catch (Exception exception)
+        {
+            ShowPlaybackError(exception);
+        }
     }
 
     private void VolumeSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -756,7 +825,11 @@ public partial class MainWindow : Window
 
     private async void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
+        if (VolumeSlider.Value > 0) _lastVolume = VolumeSlider.Value;
+        MuteButton.Content = VolumeSlider.Value > 0 ? "\uE767" : "\uE74F";
+        MuteButton.ToolTip = VolumeSlider.Value > 0 ? "Silenciar (M)" : "Restaurar volume (M)";
         VolumeText.Text = ((int)VolumeSlider.Value).ToString();
+        if (_compact) UpdateRail();
         ScheduleSettingsSave();
         _spectrumSource.Volume = VolumeSlider.Value / 100;
         Spectrum.Wake();
@@ -782,7 +855,7 @@ public partial class MainWindow : Window
             if (_loadedTrack is not null && _latestPositionMs > PreviousRestartThresholdMs)
             {
                 _latestPositionMs = 0;
-                _lastProgressAt = DateTimeOffset.UtcNow;
+                _lastProgressAt = Stopwatch.GetTimestamp();
                 UpdateProgress(0);
                 await _player.SeekAsync(0);
                 return;
@@ -810,8 +883,7 @@ public partial class MainWindow : Window
             var next = _queue.Next();
             if (next is null)
             {
-                StatusText.Text = "Fim da fila. Cole outro link ou ligue o repeat.";
-                SetPlaying(false);
+                StatusText.Text = "Esta é a última faixa da fila.";
                 return;
             }
 
@@ -823,14 +895,21 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void QueueList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    private void QueueList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source &&
+            ItemsControl.ContainerFromElement(QueueList, source) is ListBoxItem)
+            PlaySelection();
+    }
+
+    private async void PlaySelection()
     {
         if (QueueList.SelectedItem is not Track track)
         {
             return;
         }
 
-        var index = _queue.Items.IndexOf(track);
+        var index = ShowingFavorites ? QueueFavorite(track) : _queue.Items.IndexOf(track);
         var selected = _queue.Select(index);
         if (selected is null)
         {
@@ -932,7 +1011,11 @@ public partial class MainWindow : Window
 
     private void ResetNowPlaying()
     {
+        _loadingTimer.Stop();
+        _nowPlayingHold = null;
+        _nowPlaying = null;
         _loadedTrack = null;
+        RefreshFavorite();
         _activeRequestId = -1;
         _latestPositionMs = 0;
         _durationMs = 0;
@@ -941,6 +1024,8 @@ public partial class MainWindow : Window
         CurrentTitleText.Text = "Nada tocando ainda";
         CurrentArtistText.Text = "Cole um link para começar";
         AttributionLink.NavigateUri = null;
+        _coverPalette = null;
+        ApplySpectrumPalette();
         CurrentArtworkImage.Source = null;
         AmbientImage.Source = null;
         CoverFallbackIcon.Visibility = Visibility.Visible;
@@ -957,7 +1042,7 @@ public partial class MainWindow : Window
     {
         ShuffleButton.Foreground = (Brush)FindResource(_queue.Shuffle ? "AccentBrush" : "MutedTextBrush");
         ShuffleButton.Background = _queue.Shuffle
-            ? new SolidColorBrush(Color.FromArgb(0x30, 0xB8, 0xA5, 0xFF))
+            ? new SolidColorBrush(Color.FromArgb(0x36, 255, 255, 255))
             : Brushes.Transparent;
         ShuffleButton.ToolTip = _queue.Shuffle ? "Ordem aleatória: ligada" : "Ordem aleatória: desligada";
     }
@@ -980,7 +1065,7 @@ public partial class MainWindow : Window
         RepeatButton.Content = _queue.Repeat == RepeatMode.One ? "\uE8ED" : "\uE8EE";
         RepeatButton.Foreground = (Brush)FindResource(enabled ? "AccentBrush" : "MutedTextBrush");
         RepeatButton.Background = enabled
-            ? new SolidColorBrush(Color.FromArgb(0x30, 0xB8, 0xA5, 0xFF))
+            ? new SolidColorBrush(Color.FromArgb(0x36, 255, 255, 255))
             : Brushes.Transparent;
         RepeatButton.ToolTip = _queue.Repeat switch
         {
@@ -992,7 +1077,16 @@ public partial class MainWindow : Window
 
     private void QueueItems_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        UpdateQueueSummary();
+        if (_restoringSettings) return;
+        if (!_summaryPending)
+        {
+            _summaryPending = true;
+            Dispatcher.InvokeAsync(() =>
+            {
+                _summaryPending = false;
+                UpdateQueueSummary();
+            });
+        }
         ScheduleSettingsSave();
     }
 
@@ -1023,6 +1117,7 @@ public partial class MainWindow : Window
 
         Spectrum.BarCount = (int)Math.Round(e.NewValue);
         SpectrumBarCountText.Text = Spectrum.BarCount.ToString();
+        _loopbackSource.SetBandCount(Spectrum.BarCount);
         ScheduleSettingsSave();
     }
 
@@ -1049,7 +1144,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Ligar a fonte real é a única ação que muda de dispositivo de captura, então o aviso
+    /// Ligar a fonte real é a única ação que abre o dispositivo de captura, então o aviso
     /// aparece junto com a escolha — não depois.
     /// </summary>
     private void ApplySpectrumSource()
@@ -1059,6 +1154,29 @@ public partial class MainWindow : Window
         SpectrumSourceNote.Text = loopback
             ? "Analisa a saída do sistema em tempo real. Só as magnitudes ficam em memória."
             : SimulatedSpectrumSource.Label;
+
+        var previous = Spectrum.SpectrumSource;
+        ISpectrumSource active = _spectrumSource;
+        if (loopback)
+        {
+            _loopbackSource.SetBandCount(Spectrum.BarCount);
+            _loopbackSource.Start();
+            active = _loopbackSource.IsAvailable ? _loopbackSource : _spectrumSource;
+            SpectrumSourceNote.Text = _loopbackSource.Status is null
+                ? "Analisa a saída do sistema em tempo real. Só as magnitudes ficam em memória."
+                : _loopbackSource.Status;
+        }
+        else
+        {
+            _loopbackSource.Stop();
+        }
+
+        if (ShowSpectrumCheck?.IsChecked == true && !ReferenceEquals(previous, active))
+        {
+            Spectrum.SpectrumSource = active;
+        }
+
+        Spectrum.Wake();
     }
 
     private void ApplySpectrumVisibility()
@@ -1066,9 +1184,37 @@ public partial class MainWindow : Window
         var visible = ShowSpectrumCheck.IsChecked == true;
         Spectrum.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         SpectrumRowDefinition.Height = visible ? new GridLength(60) : new GridLength(0);
-        Spectrum.SpectrumSource = visible ? _spectrumSource : null;
+        if (!visible)
+        {
+            Spectrum.SpectrumSource = null;
+            _loopbackSource.Stop();
+        }
+        else
+        {
+            Spectrum.SpectrumSource = ActiveSpectrumSource;
+            ShowSpectrumFallbackNote();
+        }
+
         Spectrum.Wake();
     }
+
+    /// <summary>
+    /// Dispositivo sumiu ou driver falhou enquanto a fonte real estava ligada: avisa baixinho
+    /// no painel e volta para a simulada, sem caixa de diálogo no meio da música.
+    /// </summary>
+    private void ShowSpectrumFallbackNote()
+    {
+        if (LoopbackSourceRadio?.IsChecked == true && !_loopbackSource.IsAvailable)
+        {
+            SpectrumSourceNote.Text = _loopbackSource.Status
+                ?? "Usando o espectro simulado.";
+            Spectrum.SpectrumSource = _spectrumSource;
+        }
+    }
+
+    /// <summary>A fonte escolhida no painel, já com o fallback aplicado.</summary>
+    private ISpectrumSource ActiveSpectrumSource =>
+        LoopbackSourceRadio?.IsChecked == true && _loopbackSource.IsAvailable ? _loopbackSource : _spectrumSource;
 
     /// <summary>
     /// Preset da imagem ou os tons da capa atual. A cor da capa sai da imagem já decodificada;
@@ -1086,7 +1232,7 @@ public partial class MainWindow : Window
     }
 
     private void ApplyShowWidget() =>
-        WidgetArea.Visibility = ShowWidgetCheck.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
+        WidgetArea.Visibility = !_compact && ShowWidgetCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
     private void ApplyAmbientGlow() =>
         AmbientImage.Visibility = AmbientGlowCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -1098,6 +1244,7 @@ public partial class MainWindow : Window
         {
             var saved = SettingsStore.Load(SettingsStore.DefaultPath);
             _settings.Queue = saved.Queue;
+            foreach (var favorite in saved.Favorites) _favorites.Add(favorite);
             _settings.CurrentIndex = saved.CurrentIndex;
             _settings.Volume = saved.Volume;
             _settings.ShowWidget = saved.ShowWidget;
@@ -1149,6 +1296,7 @@ public partial class MainWindow : Window
                 {
                     QueueList.SelectedItem = current;
                     ShowTrack(current);
+                    StatusText.Text = "Carregando faixa…";
                     QueueList.ScrollIntoView(current);
                 }
             }
@@ -1177,6 +1325,7 @@ public partial class MainWindow : Window
         try
         {
             _settings.Queue = _queue.Items.ToList();
+            _settings.Favorites = _favorites.ToList();
             _settings.CurrentIndex = _queue.CurrentIndex;
             _settings.Volume = VolumeSlider.Value;
             _settings.ShowWidget = ShowWidgetCheck.IsChecked == true;
@@ -1199,10 +1348,98 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateQueueSummary()
+    private void ClearFilter_Click(object sender, RoutedEventArgs e)
     {
-        QueueCountText.Text = _queue.Items.Count == 1 ? "1 faixa" : $"{_queue.Items.Count} faixas";
-        QueueEmptyText.Visibility = _queue.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+        FilterInput.Clear();
+        FilterInput.Focus();
+    }
+
+    private void FilterInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        ApplyLibraryFilter();
+    }
+
+    private void ApplyLibraryFilter()
+    {
+        var term = FilterInput.Text.Trim();
+        FilterHint.Visibility = term.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearFilter.Visibility = term.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        QueueList.Items.Filter = term.Length == 0 ? null : item => item is Track track &&
+            (track.Title?.Contains(term, StringComparison.CurrentCultureIgnoreCase) == true ||
+             track.Artist?.Contains(term, StringComparison.CurrentCultureIgnoreCase) == true);
+        SelectCurrentInLibrary(scroll: false);
+        _scrolling = false;
+        _queueScrollViewer?.ScrollToTop();
+        UpdateQueueSummary();
+    }
+
+    private double _lastVolume = 70;
+
+    private void MuteButton_Click(object sender, RoutedEventArgs e) =>
+        VolumeSlider.Value = VolumeSlider.Value > 0 ? 0 : _lastVolume;
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (HandleCommandKey(e)) return;
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.I && _compact)
+        {
+            if (!e.IsRepeat) IslandButton_Click(sender, e);
+        }
+        else if (_compact && e.Key == Key.V && !e.IsRepeat && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (_island) IslandButton_Click(sender, e);
+            PopVolume_Click(sender, e);
+        }
+        else if (e.Key == Key.Escape && _compact)
+        {
+            if (_volumeMode) PopVolume_Click(sender, e);
+            else ToggleCompact();
+        }
+        else if (e.Key == Key.Escape && SettingsPanel.IsVisible)
+        {
+            SettingsPanel.Visibility = Visibility.Collapsed;
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.OriginalSource is TextBox && e.Key is Key.Left or Key.Right)
+            return;
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.M or Key.D or Key.Left or Key.Right)
+        {
+            if (!e.IsRepeat)
+            {
+                switch (e.Key)
+                {
+                    case Key.M: ToggleCompact(); break;
+                    case Key.D: FavoriteButton_Click(sender, e); break;
+                    case Key.Left: PreviousButton_Click(sender, e); break;
+                    case Key.Right: NextButton_Click(sender, e); break;
+                    default: return;
+                }
+            }
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.F or Key.L)
+        {
+            if (_compact) ToggleCompact();
+            SettingsPanel.Visibility = Visibility.Collapsed;
+            var field = e.Key == Key.F ? FilterInput : LinkInput;
+            field.Focus();
+            field.SelectAll();
+        }
+        else if (e.Key == Key.Escape && FilterInput.IsKeyboardFocused)
+        {
+            FilterInput.Clear();
+            QueueList.Focus();
+        }
+        else if (Keyboard.Modifiers != ModifierKeys.None || e.OriginalSource is TextBox || SettingsPanel.IsVisible)
+            return;
+        else if (e.Key == Key.M && !e.IsRepeat)
+            MuteButton_Click(sender, e);
+        else if (e.Key == Key.Space && !e.IsRepeat && e.OriginalSource is not RadioButton)
+            PlayButton_Click(sender, e);
+        else if (e.Key == Key.Enter && QueueList.IsKeyboardFocusWithin && e.OriginalSource is ListBoxItem && !e.IsRepeat)
+            PlaySelection();
+        else
+            return;
+
+        e.Handled = true;
     }
 
     private void LinkInput_TextChanged(object sender, TextChangedEventArgs e) =>
@@ -1265,7 +1502,9 @@ public partial class MainWindow : Window
                 return;
             }
 
+            QueueTab.IsChecked = true;
             LinkInput.Clear();
+            FilterInput.Clear();
             StatusText.Text = added == 1
                 ? "Faixa adicionada à fila."
                 : $"{added} faixas adicionadas à fila.";
@@ -1339,48 +1578,17 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!_queueScrollTimer.IsEnabled)
+        if (!_scrolling) _scroll.Snap(_queueScrollViewer.VerticalOffset);
+        var target = Math.Clamp(_scroll.Target - e.Delta * .7, 0, _queueScrollViewer.ScrollableHeight);
+        if (target != _scroll.Target)
         {
-            _scrollDestination = _queueScrollViewer.VerticalOffset;
+            _scrolling = true;
+            _scroll.SetTarget(target);
         }
-
-        _scrollDestination = Math.Clamp(
-            _scrollDestination - e.Delta * 0.7,
-            0,
-            _queueScrollViewer.ScrollableHeight);
-        _queueScrollTimer.Start();
         e.Handled = true;
     }
 
-    private void QueueScrollTimer_Tick(object? sender, EventArgs e)
-    {
-        if (_queueScrollViewer is null)
-        {
-            _queueScrollTimer.Stop();
-            return;
-        }
-
-        var next = _queueScrollViewer.VerticalOffset + (_scrollDestination - _queueScrollViewer.VerticalOffset) * 0.24;
-        _queueScrollViewer.ScrollToVerticalOffset(next);
-        if (Math.Abs(next - _scrollDestination) < 0.5)
-        {
-            _queueScrollViewer.ScrollToVerticalOffset(_scrollDestination);
-            _queueScrollTimer.Stop();
-        }
-    }
-
-    private static string FormatTime(double milliseconds)
-    {
-        if (milliseconds <= 0 || double.IsNaN(milliseconds))
-        {
-            return "0:00";
-        }
-
-        var time = TimeSpan.FromSeconds(Math.Round(milliseconds / 1000));
-        return time.TotalHours >= 1
-            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
-            : $"{time.Minutes}:{time.Seconds:00}";
-    }
+    private static string FormatTime(double milliseconds) => Track.FormatDuration(milliseconds);
 
     private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
     {

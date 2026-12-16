@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Windows.Threading;
+using System.Windows.Media;
 
 namespace GlassCloud.Services;
 
@@ -11,70 +11,65 @@ namespace GlassCloud.Services;
 public sealed class SpringAnimator : IDisposable
 {
     private readonly List<SpringTrack> _tracks = new();
-    private readonly List<Action<double>> _listeners = new();
-    private readonly DispatcherTimer _clock;
+    private Action<double>? _listeners;
     private readonly TimeProvider _time;
     private readonly long _origin;
+    private bool _rendering;
+    private TimeSpan _lastFrame = TimeSpan.MinValue;
 
-    public SpringAnimator(DispatcherTimer? clock = null, TimeProvider? time = null)
+    public SpringAnimator(TimeProvider? time = null)
     {
         _time = time ?? TimeProvider.System;
         _origin = _time.GetTimestamp();
-        _clock = clock ?? new DispatcherTimer(DispatcherPriority.Render)
-        {
-            Interval = TimeSpan.FromMilliseconds(16)
-        };
-        _clock.Tick += (_, _) => Pulse();
+    }
+
+    private void OnRendering(object? sender, EventArgs e)
+    {
+        var frame = ((RenderingEventArgs)e).RenderingTime;
+        if (frame == _lastFrame) return;
+        _lastFrame = frame;
+        Pulse();
     }
 
     public double Now => _time.GetElapsedTime(_origin).TotalSeconds;
 
     public SpringTrack Track(double durationSeconds = 0.34, double damping = Spring.DefaultDamping) =>
-        new(this, Now, durationSeconds, damping);
+        new(this, 0, durationSeconds, damping);
 
     /// <summary>Chamado a cada quadro enquanto houver animação.</summary>
-    public void Bind(Action<double> frame) => _listeners.Add(frame);
+    public void Bind(Action<double> frame) => _listeners += frame;
 
-    public void Unbind(Action<double> frame) => _listeners.Remove(frame);
+    public void Unbind(Action<double> frame) => _listeners -= frame;
 
-    /// <summary>Avança um quadro (o relógio chama isto a cada 16 ms).</summary>
     public void Pulse()
     {
         var now = Now;
-        foreach (var track in _tracks.ToArray())
-        {
-            if (track.IsSettled(now))
-            {
-                _tracks.Remove(track);
-            }
-        }
+        for (int i = _tracks.Count - 1; i >= 0; --i)
+            if (_tracks[i].IsSettled(now)) _tracks.RemoveAt(i);
 
-        if (_tracks.Count == 0)
-        {
-            _clock.Stop();
-            return;
-        }
-
-        foreach (var listener in _listeners.ToArray())
-        {
-            listener(now);
-        }
+        // Entrega o valor final antes de desligar a inscrição no compositor.
+        _listeners?.Invoke(now);
+        if (_tracks.Count == 0) StopRendering();
     }
 
     internal void Register(SpringTrack track)
     {
-        if (!_tracks.Contains(track))
+        if (!_tracks.Contains(track)) _tracks.Add(track);
+        if (!_rendering && _time == TimeProvider.System)
         {
-            _tracks.Add(track);
-        }
-
-        if (!_clock.IsEnabled)
-        {
-            _clock.Start();
+            _rendering = true;
+            CompositionTarget.Rendering += OnRendering;
         }
     }
 
-    public void Dispose() => _clock.Stop();
+    private void StopRendering()
+    {
+        if (!_rendering) return;
+        CompositionTarget.Rendering -= OnRendering;
+        _rendering = false;
+    }
+
+    public void Dispose() => StopRendering();
 
     /// <summary>
     /// Uma trilha: alvo atual e as mudanças de alvo em curso. A base (valor fixado por Snap) e o
@@ -137,7 +132,12 @@ public sealed class SpringAnimator : IDisposable
             }
 
             var now = _owner.Now;
-            _changes.RemoveAll(change => now - change.Start >= _duration);
+            // Incorpora os degraus concluídos antes de descartar seu histórico.
+            while (_changes.Count > 0 && now - _changes[0].Start >= _duration)
+            {
+                _anchor += _changes[0].To - _changes[0].From;
+                _changes.RemoveAt(0);
+            }
 
             // Continuidade: o novo degrau parte do valor atual, que já inclui os degraus anteriores.
             var from = Target;

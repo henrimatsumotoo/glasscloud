@@ -1,4 +1,10 @@
-# GlassCloud (nome de trabalho)
+<p align="center"><img src="GlassCloud/Assets/GlassCloud.png" width="140" alt="Nuvem de vidro azul com botão de play"></p>
+
+# GlassCloud
+
+**[Baixar GlassCloud.exe para Windows x64](https://github.com/henrimatsumotoo/glasscloud/raw/refs/heads/main/Release/GlassCloud.exe)** · 79,2 MB · [Ver demonstração](Motion/GlassCloud.mp4)
+
+Abra o executável com o Microsoft Edge WebView2 Runtime instalado e uma conexão à internet. O .NET já está incluído.
 
 Player de música para Windows que toca SoundCloud **apenas** através do player incorporado oficial (widget) dentro do WebView2.
 
@@ -13,9 +19,46 @@ Não usa `client_id`, `api-v2`, yt-dlp, extractors, nem baixa ou guarda áudio. 
 - Fila própria: adicionar, remover, mover para cima/baixo, limpar, embaralhar e repetir (desligado / tudo / uma).
 - Reprodução pelo widget oficial: play/pause, avanço/retrocesso (faixa anterior reinicia após 3 s), busca por clique ou teclado na barra de progresso, volume, avanço automático no evento `finish`.
 - Artista, título, capa, duração e o link "Tocando no SoundCloud" apontando para o `permalink_url` da faixa atual.
-- Configurações: mostrar/ocultar o widget do SoundCloud (padrão: mostrar) e brilho ambiente com a capa (padrão: ligado). Ocultar o widget não interrompe a reprodução.
+- Configurações: mostrar/ocultar o widget do SoundCloud (oculto por padrão) e brilho ambiente com a capa (padrão: ligado). Ocultar o widget não interrompe a reprodução.
 - Persistência em `%AppData%\GlassCloud\settings.json`: fila, faixa atual, volume, repeat, shuffle e as duas opções acima. A fila é restaurada ao abrir com a faixa atual carregada (pausada).
-- Sem busca por texto: apenas links colados.
+- A biblioteca tem busca por título ou artista, duração de cada faixa e tempo total dos resultados.
+- O coração salva a faixa atual nas **Favoritas** deste computador. Limpar a fila preserva as favoritas. Na aba Favoritas, use o botão de soma para enfileirar ou dê dois cliques para tocar. Se a música já estiver na fila, o app usa a entrada existente.
+- O pop-out preto e branco mantém capa, artista, controles e tempo restante. Passe o mouse para ver as ações extras. Arraste pelo fundo para mover a janela. Na ilha, clique no título ou passe sobre a capa para expandir. Use o alfinete para manter a janela acima das outras.
+- O relógio pausa a reprodução após 15, 30, 45 ou 60 minutos. Clique novamente no relógio para alterar ou cancelar a contagem. O temporizador e a fixação valem até fechar o aplicativo.
+
+## Atalhos
+
+| Atalho | Ação |
+| --- | --- |
+| Ctrl+M | Alternar entre biblioteca e pop-out |
+| Ctrl+I no pop-out | Alternar entre pop-out e ilha |
+| V no pop-out | Alternar a barra entre volume e progresso |
+| Ctrl+K | Abrir a busca de comandos na biblioteca. Use as setas, Enter ou Esc |
+| Ctrl+D | Adicionar ou remover a faixa atual das favoritas |
+| Ctrl+F | Buscar na aba selecionada |
+| Ctrl+L | Focar o campo de link |
+| Esc | Fechar configurações ou limpar a busca em foco |
+| Enter na lista | Reproduzir a faixa selecionada |
+| Espaço | Reproduzir ou pausar fora dos campos de texto e seletores de aba |
+| Ctrl+← ou Ctrl+→ | Voltar ou avançar na fila fora dos campos de texto |
+| ← ou → na barra de progresso | Voltar ou avançar 5 segundos |
+| M | Alternar o mudo fora dos campos de texto |
+| Roda do mouse sobre o volume | Ajustar em passos de 5 pontos |
+
+## Estudo de movimento
+
+Abra [GlassCloud.html](Motion/GlassCloud.html) no navegador e clique para ouvir a trilha. A animação tem um cursor programado, dados ilustrativos e 28 batidas em 14 segundos. O aplicativo Windows usa seus próprios controles e os metadados da faixa atual. O gráfico do estudo é ilustrativo e o aplicativo não coleta um histórico de escuta.
+
+O [vídeo](Motion/GlassCloud.mp4) tem 840 quadros de 1440 × 1440 a 60 fps. Para reproduzir a renderização no Windows x64, use Node, Edge, Python com NumPy e execute na pasta Motion os comandos abaixo. O último comando gera quatro amostras por quadro com Playwright e as combina no FFmpeg. O arquivo HTML já contém a fonte, o script e a música.
+
+~~~powershell
+npm ci --legacy-peer-deps
+python score.py
+node render.cjs
+node render.cjs video
+~~~
+
+A fonte Geist é distribuída sob a licença [SIL OFL](GlassCloud/Fonts/LICENSE.txt).
 
 ## Requisitos
 
@@ -33,7 +76,17 @@ dotnet build GlassCloud.sln -c Release
 dotnet run --project GlassCloud -c Release
 ```
 
-O executável fica em `GlassCloud\bin\Release\net8.0-windows10.0.19041.0\GlassCloud.exe`.
+O build local fica em `GlassCloud\bin\Release\net8.0-windows10.0.19041.0\` e usa os arquivos dessa pasta.
+
+### Executável único para Windows x64
+
+Na raiz do projeto, execute o comando abaixo para publicar `Release\GlassCloud.exe` com o .NET e as bibliotecas do aplicativo incluídos.
+
+```powershell
+dotnet publish GlassCloud/GlassCloud.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o Release
+```
+
+Você pode copiar só o arquivo `Release\GlassCloud.exe`. A reprodução usa o Microsoft Edge WebView2 Runtime instalado no Windows e requer internet. Na primeira execução, o .NET extrai os componentes em uma pasta temporária do usuário. A [arte da nuvem e o ícone](GlassCloud/Assets/Logo.md) ficam no projeto.
 
 Testes unitários (lógica pura: validação de links, fila e persistência):
 
@@ -47,11 +100,11 @@ dotnet test GlassCloud.sln -c Release
 2. A faixa (ou cada faixa da playlist) entra na fila. O primeiro item adicionado é selecionado e carregado pausado; adicionar nunca começa a tocar sozinho.
 3. Dê dois cliques numa faixa da fila ou use os controles para tocar. O botão de play/pause, a barra de progresso, o volume, o repeat e o shuffle controlam o widget.
 4. O botão de engrenagem abre as configurações (widget visível e brilho ambiente). O `×` da faixa remove, e as setas sobem/descem a faixa na fila.
-5. Ao fechar, tudo é salvo; ao reabrir, a fila e a faixa atual voltam carregadas (pausadas).
+5. Ao reabrir, a biblioteca e as preferências são restauradas com a faixa atual pausada.
 
 Arquivos do app:
 
-- `%AppData%\GlassCloud\settings.json` — preferências e fila.
+- `%AppData%\GlassCloud\settings.json` — preferências, fila e favoritas.
 - `%LocalAppData%\GlassCloud\site\player.html` — página local do widget gerada pelo app na inicialização.
 - `%LocalAppData%\GlassCloud\webview2\` — dados do WebView2.
 - `%LocalAppData%\GlassCloud\crash.log` — registro de erro não tratado, se ocorrer.
@@ -61,7 +114,7 @@ Arquivos do app:
 - `GlassCloud\Services\WidgetPlayer.cs` inicializa o WebView2 com `--autoplay-policy=no-user-gesture-required`, mapeia o host virtual `glass.local` para uma página local que carrega o script oficial do widget (`https://w.soundcloud.com/player/api.js`) e conversa por mensagens JSON (`chrome.webview.postMessage`).
 - Comandos app → página: `load`, `probe`, `play`, `pause`, `seek`, `volume`.
 - Eventos página → app: `ready`, `state`, `finish`, `sound`, `sounds`, `error`.
-- A página principal hospeda o widget visível (`single_active: 'false'`). Um segundo widget oculto e preguiçoso é usado só para `probe` (ler metadados e faixas de playlists sem interromper a reprodução atual).
+- A página principal hospeda o widget de reprodução, oculto por padrão (`single_active: 'false'`). Um segundo widget oculto e preguiçoso é usado só para `probe` (ler metadados e faixas de playlists sem interromper a reprodução atual).
 - Cada carga tem um `requestId`; enquanto uma nova carga está em andamento, eventos da carga anterior são ignorados pelo app, evitando que a interface mostre uma faixa diferente da que o widget está tocando.
 - `GlassCloud\Models\PlayQueue.cs` implementa a fila, o histórico do shuffle e os modos de repetição; `GlassCloud\Services\LinkValidator.cs` valida e normaliza links; `GlassCloud\Services\SettingsStore.cs` lê/grava o JSON com tolerância a arquivo ausente ou corrompido.
 - `GlassCloud\Services\ArtworkUrl.cs` troca as URLs de capa/avatar do CDN do SoundCloud (`-large`, 100x100) pela versão `-t500x500`, e as imagens são decodificadas em 512 px e renderizadas com `BitmapScalingMode=HighQuality`.

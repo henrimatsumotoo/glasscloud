@@ -1,5 +1,6 @@
 using System;
 using System.Windows.Media;
+using NAudio.Dsp;
 
 namespace GlassCloud.Services;
 
@@ -90,6 +91,42 @@ public static class SpectrumAnalysis
         {
             var factor = 0.5 * (1 - Math.Cos(2 * Math.PI * index / Math.Max(1, count - 1)));
             destination[index] = (float)(samples[index] * factor);
+        }
+    }
+
+    /// <summary>
+    /// Uma FFT do bloco já com janela e as magnitudes médias por banda, em 0..1.
+    /// Fica junto para ser testada com sinais conhecidos (seno puro cai numa banda só).
+    /// </summary>
+    public static void MagnitudeBands(Complex[] complex, ReadOnlySpan<float> samples, int fftBits,
+        ReadOnlySpan<Band> bands, Span<float> destination, int bandCount)
+    {
+        var size = complex.Length;
+        for (var index = 0; index < size && index < samples.Length; index++)
+        {
+            complex[index] = new Complex { X = samples[index], Y = 0 };
+        }
+
+        FastFourierTransform.FFT(true, fftBits, complex);
+
+        var count = Math.Min(bandCount, Math.Min(bands.Length, destination.Length));
+        for (var band = 0; band < count; band++)
+        {
+            var range = bands[band];
+            var magnitude = 0.0;
+            for (var bin = range.StartBin; bin <= range.EndBin; bin++)
+            {
+                var real = complex[bin].X;
+                var imaginary = complex[bin].Y;
+                magnitude += Math.Sqrt((real * real) + (imaginary * imaginary));
+            }
+
+            destination[band] = NormalizeDecibels(magnitude / Math.Max(1, range.Count));
+        }
+
+        for (var band = count; band < destination.Length; band++)
+        {
+            destination[band] = 0;
         }
     }
 

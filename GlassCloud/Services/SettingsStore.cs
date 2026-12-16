@@ -74,6 +74,10 @@ public static class SettingsStore
             }
         }
 
+        settings.Favorites = (settings.Favorites ?? new List<Track>())
+            .Where(track => track is not null && !string.IsNullOrWhiteSpace(track.PermalinkUrl))
+            .DistinctBy(track => track.LibraryKey)
+            .ToList();
         settings.Queue = queue;
         settings.CurrentIndex = queue.Count == 0
             ? -1

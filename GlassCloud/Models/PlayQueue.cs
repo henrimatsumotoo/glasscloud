@@ -177,14 +177,7 @@ public sealed class PlayQueue
             }
             else if (Repeat == RepeatMode.All)
             {
-                if (_items.Count == 1)
-                {
-                    _shuffleCursor = 0;
-                    return Current;
-                }
-
-                // Não repete a faixa atual logo depois de dar a volta.
-                BuildShuffleOrder(CurrentIndex, includeAnchor: false);
+                // Repete a ordem sorteada para que Anterior desfaça a passagem de ciclo.
                 _shuffleCursor = 0;
             }
             else
@@ -218,7 +211,7 @@ public sealed class PlayQueue
             return null;
         }
 
-        if (_shuffle && _shuffleOrder.Count == _items.Count)
+        if (_shuffle && CurrentIndex >= 0 && _shuffleOrder.Count == _items.Count)
         {
             if (_shuffleCursor > 0)
             {
@@ -261,13 +254,7 @@ public sealed class PlayQueue
             return;
         }
 
-        var anchor = CurrentIndex >= 0 && CurrentIndex < _items.Count ? CurrentIndex : 0;
-        CurrentIndex = anchor;
-        BuildShuffleOrder(anchor, includeAnchor: true);
-    }
-
-    private void BuildShuffleOrder(int anchor, bool includeAnchor)
-    {
+        var anchor = CurrentIndex;
         _shuffleOrder.Clear();
         var rest = Enumerable.Range(0, _items.Count).Where(index => index != anchor).ToList();
         for (var index = rest.Count - 1; index > 0; index--)
@@ -276,12 +263,12 @@ public sealed class PlayQueue
             (rest[index], rest[swap]) = (rest[swap], rest[index]);
         }
 
-        if (includeAnchor)
+        if (anchor >= 0)
         {
             _shuffleOrder.Add(anchor);
         }
 
         _shuffleOrder.AddRange(rest);
-        _shuffleCursor = 0;
+        _shuffleCursor = anchor >= 0 ? 0 : -1;
     }
 }

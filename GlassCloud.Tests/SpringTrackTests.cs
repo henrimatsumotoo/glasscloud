@@ -16,6 +16,52 @@ public sealed class SpringTrackTests
     }
 
     [Fact]
+    public void Pulse_AllowsOneListenerToUnsubscribeWithoutSkippingOtherFrames()
+    {
+        var clock = new ManualClock();
+        using var animator = new SpringAnimator(clock);
+        var track = animator.Track(.4);
+        int calls = 0;
+        double finalValue = -1;
+        void Once(double now)
+        {
+            calls++;
+            animator.Unbind(Once);
+        }
+        animator.Bind(Once);
+        animator.Bind(now => finalValue = track.Evaluate(now));
+        track.SetTarget(1);
+        clock.Advance(.1);
+        animator.Pulse();
+        Assert.InRange(finalValue, .01, .99);
+        clock.Advance(.4);
+        animator.Pulse();
+        Assert.Equal(1, calls);
+        Assert.Equal(1, finalValue);
+    }
+
+    [Fact]
+    public void Track_RetainsSettledPositionWhenReversing()
+    {
+        var clock = new ManualClock();
+        using var animator = new SpringAnimator(time: clock);
+        clock.Advance(1);
+        var track = animator.Track(.32);
+        Assert.Equal(0, track.Value);
+        var lastFrame = -1d;
+        animator.Bind(now => lastFrame = track.Evaluate(now));
+        track.SetTarget(1);
+        clock.Advance(.5);
+        animator.Pulse();
+        Assert.Equal(1, lastFrame);
+        track.SetTarget(0);
+        Assert.Equal(1, track.Value);
+        clock.Advance(.5);
+        animator.Pulse();
+        Assert.Equal(0, lastFrame);
+    }
+
+    [Fact]
     public void Track_EvaluatesAsPureFunctionOfTime()
     {
         using var animator = new SpringAnimator(time: new ManualClock());

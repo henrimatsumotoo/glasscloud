@@ -27,11 +27,13 @@ public sealed class AppSettings
 
     public List<Track> Queue { get; set; } = new();
 
+    public List<Track> Favorites { get; set; } = new();
+
     public int CurrentIndex { get; set; } = -1;
 
     public double Volume { get; set; } = 70;
 
-    public bool ShowWidget { get; set; } = true;
+    public bool ShowWidget { get; set; }
 
     public bool AmbientGlow { get; set; } = true;
 

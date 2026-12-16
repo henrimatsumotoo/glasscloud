@@ -22,8 +22,17 @@ public static class SpectrumLayout
     /// Barras centradas na largura disponível. Se não couber o número pedido, o passo encolhe
     /// (a largura da barra cai junto) em vez de vazar para fora do controle.
     /// </summary>
-    public static Span<SpectrumBar> Bars(int count, double width, ReadOnlySpan<float> levels)
+    public static Span<SpectrumBar> Bars(int count, double width, ReadOnlySpan<float> levels) =>
+        Fill(new SpectrumBar[count], count, width, levels);
+
+    /// <summary>
+    /// Mesma geometria de <see cref="Bars"/>, mas escrevendo num vetor reaproveitado: o desenho
+    /// acontece 60 vezes por segundo, então não vale alocar um array por quadro.
+    /// </summary>
+    public static Span<SpectrumBar> Fill(Span<SpectrumBar> destination, int count, double width,
+        ReadOnlySpan<float> levels)
     {
+        count = Math.Min(count, destination.Length);
         if (count <= 0 || width <= 0)
         {
             return Span<SpectrumBar>.Empty;
@@ -40,14 +49,13 @@ public static class SpectrumLayout
         // Centra pelo que é realmente pintado (a última barra não ocupa o espaço do gap).
         var painted = (count - 1) * pitch + barWidth;
         var start = (width - painted) / 2;
-        var result = new SpectrumBar[count];
         for (var index = 0; index < count; index++)
         {
             var level = index < levels.Length ? levels[index] : 0f;
-            result[index] = new SpectrumBar(start + index * pitch, barWidth, Clamp01(level));
+            destination[index] = new SpectrumBar(start + index * pitch, barWidth, Clamp01(level));
         }
 
-        return result;
+        return destination.Slice(0, count);
     }
 
     /// <summary>

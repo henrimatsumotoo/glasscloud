@@ -413,6 +413,7 @@ public sealed class WidgetPlayer : IDisposable
               let currentVolume = 70;
               let lastSound = null;
               let lastPosition = 0;
+              let pausedSeek = null;
               let lastPlaying = false;
 
               // Estado do player principal, guardado à parte dos eventos da aba de importação.
@@ -510,6 +511,7 @@ public sealed class WidgetPlayer : IDisposable
                 activeRequestId = load.requestId;
                 activeUrl = load.url;
                 lastSound = null;
+                pausedSeek = null;
                 lastPosition = 0;
                 lastPlaying = false;
                 playbackWidget.setVolume(currentVolume);
@@ -517,10 +519,18 @@ public sealed class WidgetPlayer : IDisposable
                   if (activeRequestId !== load.requestId) return;
                   emitSound(sound);
                 });
-                emitState(false, 0);
                 if (load.autoPlay) {
                   playbackWidget.play();
+                } else {
+                  emitState(false, 0);
                 }
+              }
+
+              function applyPausedSeek() {
+                if (pausedSeek === null) return;
+                lastPosition = pausedSeek;
+                pausedSeek = null;
+                playbackWidget.seekTo(lastPosition);
               }
 
               function ensurePlaybackWidget(url, autoPlay) {
@@ -529,6 +539,7 @@ public sealed class WidgetPlayer : IDisposable
 
                 playbackWidget.bind(SC.Widget.Events.READY, handleLoadReady);
                 playbackWidget.bind(SC.Widget.Events.PLAY, () => {
+                  if (!pendingLoad) applyPausedSeek();
                   lastPlaying = true;
                   playbackWidgetPlaying = true;
                   playbackWidget.getCurrentSound(sound => {
@@ -541,9 +552,11 @@ public sealed class WidgetPlayer : IDisposable
                   lastPlaying = false;
                   playbackWidgetPlaying = false;
                   if (pendingLoad) return;
+                  emitState(false, lastPosition);
+                  const pausedRequest = activeRequestId;
                   playbackWidget.getPosition(position => {
-                    if (pendingLoad) return;
-                    lastPosition = Math.max(0, Number(position) || lastPosition);
+                    if (pendingLoad || lastPlaying || pausedSeek !== null || pausedRequest !== activeRequestId) return;
+                    lastPosition = Math.max(0, Number(position) || 0);
                     playbackPosition = lastPosition;
                     emitState(false, lastPosition);
                   });
@@ -558,15 +571,14 @@ public sealed class WidgetPlayer : IDisposable
                   post('finish');
                 });
                 playbackWidget.bind(SC.Widget.Events.SEEK, progress => {
-                  if (pendingLoad) return;
+                  if (pendingLoad || pausedSeek !== null) return;
                   lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
                   playbackPosition = lastPosition;
                   emitState(lastPlaying, lastPosition);
                 });
                 playbackWidget.bind(SC.Widget.Events.PLAY_PROGRESS, progress => {
-                  if (pendingLoad) return;
-                  lastPlaying = true;
-                  playbackWidgetPlaying = true;
+                  // Um evento atrasado de progresso não deve desfazer uma pausa.
+                  if (pendingLoad || !lastPlaying) return;
                   lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
                   playbackPosition = lastPosition;
                   emitState(true, lastPosition);
@@ -589,7 +601,7 @@ public sealed class WidgetPlayer : IDisposable
 
                 if (!playbackWidget) {
                   activeRequestId = requestId;
-                  ensurePlaybackWidget(message.url, autoPlay);
+                  ensurePlaybackWidget(message.url, false);
                   return;
                 }
 
@@ -666,15 +678,23 @@ public sealed class WidgetPlayer : IDisposable
                       startProbe(message);
                       break;
                     case 'play':
-                      if (playbackWidget) playbackWidget.play();
+                      if (pendingLoad) pendingLoad.autoPlay = true;
+                      else if (playbackWidget) {
+                        applyPausedSeek();
+                        playbackWidget.play();
+                      }
                       break;
                     case 'pause':
+                      if (pendingLoad) pendingLoad.autoPlay = false;
                       if (playbackWidget) playbackWidget.pause();
                       break;
                     case 'seek':
                       if (playbackWidget && !pendingLoad) {
                         lastPosition = Math.max(0, Number(message.ms) || 0);
-                        playbackWidget.seekTo(lastPosition);
+                        playbackPosition = lastPosition;
+                        // Antes do primeiro play, seekTo pode iniciar o áudio por conta própria.
+                        if (lastPlaying) playbackWidget.seekTo(lastPosition);
+                        else pausedSeek = lastPosition;
                         emitState(lastPlaying, lastPosition);
                       }
                       break;
@@ -683,7 +703,7 @@ public sealed class WidgetPlayer : IDisposable
                       if (playbackWidget) playbackWidget.setVolume(currentVolume);
                       break;
                     case 'state':
-                      if (playbackWidget) {
+                      if (playbackWidget && !pendingLoad) {
                         const slot = Number(message.slot) || 0;
                         playbackWidget.isPaused(paused => {
                           playbackWidget.getPosition(position => {
@@ -691,11 +711,11 @@ public sealed class WidgetPlayer : IDisposable
                             // dizendo "tocando" e o próximo evento mandaria o estado errado.
                             lastPlaying = !paused;
                             playbackWidgetPlaying = !paused;
-                            playbackPosition = Math.max(0, Number(position) || 0);
+                            playbackPosition = pausedSeek ?? Math.max(0, Number(position) || 0);
                             post('state', {
                               slot: slot,
                               playing: !paused,
-                              positionMs: Math.max(0, Number(position) || 0),
+                              positionMs: playbackPosition,
                               durationMs: lastSound ? lastSound.durationMs : 0
                             });
                           });
