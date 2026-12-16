@@ -16,7 +16,7 @@
     <Resource Include="Fonts/*.ttf" />
     <None Update="Fonts/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
-    <!-- Só para o espectro real: capturar a saída do sistema (loopback). Nada de áudio em disco. -->
+    <!-- Reprodução de arquivos locais e análise do áudio de saída. -->
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 

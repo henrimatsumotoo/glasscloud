@@ -65,7 +65,7 @@ public static class SettingsStore
         {
             foreach (var track in settings.Queue)
             {
-                if (track is null || string.IsNullOrWhiteSpace(track.PermalinkUrl))
+                if (!HasSource(track))
                 {
                     continue;
                 }
@@ -75,7 +75,7 @@ public static class SettingsStore
         }
 
         settings.Favorites = (settings.Favorites ?? new List<Track>())
-            .Where(track => track is not null && !string.IsNullOrWhiteSpace(track.PermalinkUrl))
+            .Where(HasSource)
             .DistinctBy(track => track.LibraryKey)
             .ToList();
         settings.Queue = queue;
@@ -105,4 +105,8 @@ public static class SettingsStore
 
         return settings;
     }
+
+    // Uma unidade externa pode estar desconectada durante a restauração da fila.
+    private static bool HasSource(Track? track) => track is not null &&
+        (track.IsLocal ? Path.IsPathFullyQualified(track.LocalPath!) : !string.IsNullOrWhiteSpace(track.PermalinkUrl));
 }

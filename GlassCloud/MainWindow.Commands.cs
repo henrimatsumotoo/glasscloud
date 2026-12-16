@@ -23,6 +23,7 @@ public partial class MainWindow
             new("Miniplayer", ToggleCompact),
             new("Buscar na biblioteca", () => { FilterInput.Focus(); FilterInput.SelectAll(); }),
             new("Adicionar link do SoundCloud", () => LinkInput.Focus()),
+            new("Adicionar músicas do computador", () => OpenLocal_Click(sender, e)),
             new("Abrir favoritas", () => FavoritesTab.IsChecked = true),
             new("Abrir fila", () => QueueTab.IsChecked = true),
             new("Temporizador de pausa", () => SleepButton_Click(SleepButton, e)),

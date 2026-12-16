@@ -117,11 +117,14 @@ public partial class MainWindow
     private async void PauseForSleep()
     {
         if (_loadedTrack is null) return;
-        HoldNowPlaying(false);
-        StartLoadingMonitor();
         try
         {
-            await _player.PauseAsync();
+            if (_local is null)
+            {
+                HoldNowPlaying(false);
+                StartLoadingMonitor();
+            }
+            await PauseCurrentAsync();
             StatusText.Text = "Reprodução pausada pelo temporizador.";
         }
         catch (Exception exception)

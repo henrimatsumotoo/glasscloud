@@ -41,7 +41,7 @@ public partial class MainWindow
         QueueEmptyText.Text = ShowingFavorites && _favorites.Count == 0
             ? "Toque no coração para salvar uma faixa aqui."
             : !ShowingFavorites && _queue.IsEmpty
-                ? "Cole um link de faixa ou playlist do SoundCloud."
+                ? "Arraste músicas aqui ou cole um link do SoundCloud."
                 : "Nenhuma faixa encontrada.";
         QueueEmptyText.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearQueueButton.IsEnabled = !ShowingFavorites && !_queue.IsEmpty && QueueList.Items.Filter is null;

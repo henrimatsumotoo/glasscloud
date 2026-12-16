@@ -4,11 +4,19 @@
 
 **[Baixar GlassCloud.exe para Windows x64](https://github.com/henrimatsumotoo/glasscloud/raw/refs/heads/main/Release/GlassCloud.exe)** · 79,2 MB · [Ver demonstração](Motion/GlassCloud.mp4)
 
-Abra o executável com o Microsoft Edge WebView2 Runtime instalado e uma conexão à internet. O .NET já está incluído.
+O .NET está incluído. Para o SoundCloud, use o Microsoft Edge WebView2 Runtime e uma conexão à internet.
 
-Player de música para Windows que toca SoundCloud **apenas** através do player incorporado oficial (widget) dentro do WebView2.
+Player para Windows com uma fila compartilhada entre arquivos locais e faixas do SoundCloud.
 
-Não usa `client_id`, `api-v2`, yt-dlp, extractors, nem baixa ou guarda áudio. O aplicativo é uma casca própria (fila, controles, preferências) em volta do widget oficial: o som sai do próprio widget do SoundCloud.
+O NAudio reproduz arquivos do computador. As faixas do SoundCloud tocam pelo widget oficial, sem baixar ou armazenar o áudio.
+
+## Músicas do computador
+
+1. Use **Ctrl+O**, clique no botão de arquivo ao lado do **+** ou arraste músicas para a janela. Formatos disponíveis incluem MP3, WAV, FLAC, M4A, AAC e WMA, conforme os codecs do Windows.
+2. Ao importar uma faixa, confira título, artista e capa. Clique em **Escolher capa** para usar uma imagem do computador e depois em **Adicionar à fila**.
+3. Selecione várias músicas para adicioná-las de uma vez. Passe o mouse sobre a faixa e clique no lápis para editar seus dados ou use **Editar música** no player.
+
+Os dados ficam em `%AppData%\GlassCloud\settings.json` e as capas em `%AppData%\GlassCloud\Covers`. Mantenha o áudio na pasta original. Se mover um arquivo, remova a entrada antiga e importe-o novamente.
 
 > Este projeto não é afiliado, patrocinado nem endossado pelo SoundCloud. "SoundCloud" é marca dos seus respectivos donos. O nome, o ícone e a interface do app não usam o logotipo do SoundCloud nem sugerem endosso.
 
@@ -65,7 +73,7 @@ A fonte Geist é distribuída sob a licença [SIL OFL](GlassCloud/Fonts/LICENSE.
 - Windows 10 versão 2004 (build 19041) ou superior, x64.
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) para compilar (o projeto usa `net8.0-windows10.0.19041.0`, WPF).
 - [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (já vem no Windows 11; no Windows 10 pode ser necessário instalá-lo).
-- Conexão com a internet e acesso ao SoundCloud (o widget precisa carregar faixas e capas).
+- Conexão com a internet para ouvir o SoundCloud. Arquivos locais podem ser tocados offline.
 
 O Acrylic depende do compositor do Windows 11; onde ele não estiver disponível, a janela usa um fundo sólido escuro em vez de falhar.
 
@@ -143,7 +151,7 @@ Não verificado / fora do escopo atual:
 
 ## Limitações e avisos
 
-- Depende inteiramente do widget oficial do SoundCloud: se o SoundCloud mudar o player, exigir login, bloquear o conteúdo ou ficar fora do ar, o app não tem como contornar (e não tenta).
+- Faixas online dependem do widget oficial do SoundCloud e da disponibilidade do conteúdo.
 - O app não extrai áudio nem acessa API interna; portanto não consegue tocar nada que o widget não carregue.
 - A fila e os metadados (título, artista, capa, duração, permalink) vêm do widget (`getSounds`/`getCurrentSound`), não de API privada.
 - Antes de publicar ou distribuir, revise os Termos de Uso, as diretrizes de marca/atribuição e as regras de desenvolvedor do SoundCloud, além da licença do WebView2 e do .NET. O nome GlassCloud é um nome de trabalho e não deve ser acompanhado do logotipo do SoundCloud.

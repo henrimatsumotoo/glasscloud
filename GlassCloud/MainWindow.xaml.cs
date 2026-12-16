@@ -183,15 +183,18 @@ public partial class MainWindow : Window
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             });
 
+        var restored = _queue.Current;
+        if (restored is { IsLocal: true }) await PlayTrackAsync(restored, autoPlay: false);
+        var initialPlayId = _playId;
         try
         {
             await _player.InitializeAsync();
             _playerReady = true;
             await _player.SetVolumeAsync(VolumeSlider.Value);
-            var restored = _queue.Current;
+            if (initialPlayId != _playId || restored?.IsLocal == true || _queue.Current != restored) return;
             if (restored is null)
             {
-                StatusText.Text = "Pronto. Cole um link do SoundCloud para começar.";
+                StatusText.Text = "Adicione músicas do computador ou do SoundCloud.";
             }
             else
             {
@@ -200,6 +203,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
+            if (_queue.Current?.IsLocal == true) return;
             StatusText.Text = "Não foi possível iniciar o SoundCloud. Verifique o WebView2 e sua conexão.";
             StatusText.ToolTip = exception.Message;
         }
@@ -220,6 +224,7 @@ public partial class MainWindow : Window
             _playLoaderDelay.Stop();
             CompositionTarget.Rendering -= ProgressFrame;
             _motionClock.Dispose();
+            CloseLocal();
             _player.Dispose();
             return;
         }
@@ -285,6 +290,16 @@ public partial class MainWindow : Window
         ArmPlayLoader();
         try
         {
+            if (_local is not null)
+            {
+                if (_isPlaying) await PauseCurrentAsync();
+                else
+                {
+                    _local.Play();
+                    SetPlaying(true);
+                }
+                return;
+            }
             if (_isPlaying)
             {
                 // O widget continua um instante tocando: a interface já mostra a pausa pedida.
@@ -297,7 +312,7 @@ public partial class MainWindow : Window
             var track = _loadedTrack ?? _queue.Current ?? _queue.Select(0);
             if (track is null)
             {
-                StatusText.Text = "Cole um link do SoundCloud para começar.";
+                StatusText.Text = "Adicione uma música para começar.";
                 return;
             }
 
@@ -339,7 +354,24 @@ public partial class MainWindow : Window
         var playId = ++_playId;
         try
         {
-            var requestId = await _player.LoadAsync(track.PermalinkUrl, autoPlay);
+            _loadingTimer.Stop();
+            _nowPlayingHold = null;
+            CloseLocal();
+            var wasOnline = _activeRequestId >= 0;
+            _activeRequestId = -1;
+            _loadedTrack = null;
+            int requestId = -1;
+            if (track.IsLocal)
+            {
+                if (wasOnline) await _player.PauseAsync();
+                if (playId != _playId) return;
+                OpenLocal(track);
+            }
+            else
+            {
+                requestId = await _player.LoadAsync(track.PermalinkUrl, autoPlay);
+                if (playId != _playId && _queue.Current?.IsLocal == true) await _player.PauseAsync();
+            }
             if (playId != _playId)
             {
                 return;
@@ -348,12 +380,13 @@ public partial class MainWindow : Window
             _activeRequestId = requestId;
             _loadedTrack = track;
             _nowPlaying = NowPlayingState.Loaded(track).With(playing: autoPlay);
-            _nowPlayingHold = autoPlay ? _nowPlaying : null;
+            _nowPlayingHold = autoPlay && !track.IsLocal ? _nowPlaying : null;
             ShowTrack(track);
             _latestPositionMs = 0;
             _lastProgressAt = Stopwatch.GetTimestamp();
             _durationMs = track.DurationMs;
             UpdateProgress(0);
+            if (autoPlay) _local?.Play();
             SetPlaying(autoPlay);
             SelectCurrentInLibrary(scroll: true);
             if (!autoPlay)
@@ -362,7 +395,7 @@ public partial class MainWindow : Window
             }
 
             ScheduleSettingsSave();
-            if (autoPlay)
+            if (autoPlay && !track.IsLocal)
             {
                 StartLoadingMonitor();
             }
@@ -371,6 +404,13 @@ public partial class MainWindow : Window
         {
             if (playId == _playId)
             {
+                if (track.IsLocal)
+                {
+                    CloseLocal();
+                    _loadedTrack = null;
+                    ShowTrack(track);
+                    UpdateProgress(0);
+                }
                 ShowPlaybackError(exception);
             }
         }
@@ -468,6 +508,9 @@ public partial class MainWindow : Window
 
     private void ShowTrack(Track track)
     {
+        AttributionText.Visibility = track.IsLocal ? Visibility.Collapsed : Visibility.Visible;
+        EditCurrent.Visibility = track.IsLocal ? Visibility.Visible : Visibility.Collapsed;
+        ApplyShowWidget();
         CurrentTitleText.Text = string.IsNullOrWhiteSpace(track.Title) ? "Faixa sem título" : track.Title;
         CurrentArtistText.Text = string.IsNullOrWhiteSpace(track.Artist) ? "Artista não informado" : track.Artist;
         _durationMs = track.DurationMs;
@@ -524,8 +567,9 @@ public partial class MainWindow : Window
                 _latestPositionMs = 0;
                 _lastProgressAt = Stopwatch.GetTimestamp();
                 UpdateProgress(0);
-                await _player.SeekAsync(0);
-                await _player.PlayAsync();
+                await SeekCurrentAsync(0);
+                if (_local is not null) _local.Play();
+                else await _player.PlayAsync();
                 return;
             }
 
@@ -549,6 +593,7 @@ public partial class MainWindow : Window
 
     private void Player_ErrorOccurred(object? sender, string message)
     {
+        if (_queue.Current?.IsLocal == true) return;
         _nowPlayingHold = null;
         _loadingTimer.Stop();
         SetPlaying(false);
@@ -583,7 +628,7 @@ public partial class MainWindow : Window
         }
         if (playing)
         {
-            StatusText.Text = "Tocando no SoundCloud.";
+            StatusText.Text = _local is null ? "Tocando no SoundCloud." : "Tocando do computador.";
             StatusText.ToolTip = null;
         }
         else if (_loadedTrack is not null)
@@ -657,6 +702,12 @@ public partial class MainWindow : Window
     private void ProgressFrame(object? sender, EventArgs e)
     {
         if (_userSeeking || _nowPlayingHold is not null || WindowState == WindowState.Minimized) return;
+        if (_local is not null)
+        {
+            _latestPositionMs = _local.PositionMs;
+            UpdateProgress(_latestPositionMs);
+            return;
+        }
         var now = Stopwatch.GetTimestamp();
         var target = _latestPositionMs + Stopwatch.GetElapsedTime(_lastProgressAt, now).TotalMilliseconds;
         var dt = Stopwatch.GetElapsedTime(_lastProgressFrame, now).TotalMilliseconds;
@@ -772,7 +823,7 @@ public partial class MainWindow : Window
         _lastProgressAt = Stopwatch.GetTimestamp();
         try
         {
-            await _player.SeekAsync(_latestPositionMs);
+            await SeekCurrentAsync(_latestPositionMs);
         }
         catch (Exception exception)
         {
@@ -832,6 +883,7 @@ public partial class MainWindow : Window
         if (_compact) UpdateRail();
         ScheduleSettingsSave();
         _spectrumSource.Volume = VolumeSlider.Value / 100;
+        if (_local is not null) _local.Volume = VolumeSlider.Value / 100;
         Spectrum.Wake();
         if (!_playerReady)
         {
@@ -857,14 +909,14 @@ public partial class MainWindow : Window
                 _latestPositionMs = 0;
                 _lastProgressAt = Stopwatch.GetTimestamp();
                 UpdateProgress(0);
-                await _player.SeekAsync(0);
+                await SeekCurrentAsync(0);
                 return;
             }
 
             var previous = _queue.Previous();
             if (previous is null)
             {
-                await _player.SeekAsync(0);
+                await SeekCurrentAsync(0);
                 return;
             }
 
@@ -967,8 +1019,8 @@ public partial class MainWindow : Window
         try
         {
             _playId++;
+            await PauseCurrentAsync();
             _activeRequestId = -1;
-            await _player.PauseAsync();
             var next = _queue.Current;
             if (next is null)
             {
@@ -998,7 +1050,7 @@ public partial class MainWindow : Window
         UpdateQueueSummary();
         try
         {
-            await _player.PauseAsync();
+            await PauseCurrentAsync();
         }
         catch (Exception)
         {
@@ -1011,6 +1063,10 @@ public partial class MainWindow : Window
 
     private void ResetNowPlaying()
     {
+        CloseLocal();
+        EditCurrent.Visibility = Visibility.Collapsed;
+        AttributionText.Visibility = Visibility.Collapsed;
+        ApplyShowWidget();
         _loadingTimer.Stop();
         _nowPlayingHold = null;
         _nowPlaying = null;
@@ -1022,7 +1078,7 @@ public partial class MainWindow : Window
         SetPlaying(false);
         UpdateProgress(0);
         CurrentTitleText.Text = "Nada tocando ainda";
-        CurrentArtistText.Text = "Cole um link para começar";
+        CurrentArtistText.Text = "Adicione uma música para começar";
         AttributionLink.NavigateUri = null;
         _coverPalette = null;
         ApplySpectrumPalette();
@@ -1232,7 +1288,8 @@ public partial class MainWindow : Window
     }
 
     private void ApplyShowWidget() =>
-        WidgetArea.Visibility = !_compact && ShowWidgetCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        WidgetArea.Visibility = !_compact && _queue.Current?.IsLocal != true && ShowWidgetCheck.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
 
     private void ApplyAmbientGlow() =>
         AmbientImage.Visibility = AmbientGlowCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -1381,7 +1438,11 @@ public partial class MainWindow : Window
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (HandleCommandKey(e)) return;
-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.I && _compact)
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O)
+        {
+            if (!e.IsRepeat) OpenLocal_Click(sender, e);
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.I && _compact)
         {
             if (!e.IsRepeat) IslandButton_Click(sender, e);
         }
@@ -1564,6 +1625,14 @@ public partial class MainWindow : Window
     private void ShowPlaybackError(Exception exception)
     {
         SetPlaying(false);
+        if (_queue.Current?.IsLocal == true)
+        {
+            StatusText.Text = exception is FileNotFoundException
+                ? "Arquivo não encontrado. Confira a pasta de origem."
+                : "Não foi possível reproduzir o arquivo local.";
+            StatusText.ToolTip = exception.Message;
+            return;
+        }
         StatusText.Text = exception is WidgetProbeException or TimeoutException
             ? exception.Message
             : "Não foi possível falar com o SoundCloud agora. Tente novamente.";

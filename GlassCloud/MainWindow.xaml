@@ -7,6 +7,7 @@
         xmlns:controls="clr-namespace:GlassCloud.Controls"
         mc:Ignorable="d"
         x:Name="RootWindow"
+        AllowDrop="True" PreviewDragOver="Local_DragOver" PreviewDrop="Local_Drop"
         Title="GlassCloud" Width="1180" Height="780" MinWidth="960" MinHeight="660"
         Icon="Assets/GlassCloud.ico"
         WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True"
@@ -109,17 +110,22 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="9" />
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="7" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <Grid Grid.Column="0">
                                         <TextBox x:Name="LinkInput" Height="47" Style="{StaticResource LinkTextBox}"
                                                  TextChanged="LinkInput_TextChanged" KeyDown="LinkInput_KeyDown"
                                                  ToolTip="Cole um link de faixa ou playlist do SoundCloud" />
-                                        <TextBlock x:Name="LinkHint" Text="Cole um link do SoundCloud"
+                                        <TextBlock x:Name="LinkHint" Text="Link do SoundCloud" TextTrimming="CharacterEllipsis"
                                                    Foreground="{StaticResource MutedTextBrush}" FontSize="13"
                                                    Margin="17,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                                     </Grid>
                                     <Button Grid.Column="2" Style="{StaticResource IconButton}" Height="47" Width="47"
                                             Background="#29FFFFFF" BorderBrush="#38FFFFFF" Content="&#xE710;" Click="AddLinkButton_Click" ToolTip="Adicionar à fila" />
+                                    <Button x:Name="LocalButton" Grid.Column="4" Style="{StaticResource IconButton}" Height="47" Width="47"
+                                            Content="&#xE8E5;" Click="OpenLocal_Click" ToolTip="Adicionar músicas do computador (Ctrl+O)"
+                                            AutomationProperties.Name="Adicionar músicas do computador" />
                                 </Grid>
                                 <Grid Grid.Row="2" Margin="0,10,0,15">
                                     <TextBox x:Name="FilterInput" Style="{StaticResource LinkTextBox}" Height="40" Padding="38,0,36,0"
@@ -245,7 +251,9 @@
                                                         </StackPanel>
                                                         <TextBlock x:Name="RowTime" Grid.Column="2" VerticalAlignment="Center"
                                                                    Text="{Binding DurationLabel}" FontSize="12" Foreground="{StaticResource MutedTextBrush}" />
-                                                        <Grid x:Name="RowActions" Grid.Column="2" Visibility="Collapsed">
+                                                        <StackPanel x:Name="RowActions" Grid.Column="2" Orientation="Horizontal" Visibility="Collapsed">
+                                                            <Button x:Name="EditLocal" Style="{StaticResource RowActionButton}" Content="&#xE70F;"
+                                                                    Visibility="Collapsed" Click="EditLocal_Click" ToolTip="Editar título, artista e capa" />
                                                             <StackPanel x:Name="QueueActions" Orientation="Horizontal" VerticalAlignment="Center">
                                                             <Button Style="{StaticResource RowActionButton}" Content="&#xE74A;"
                                                                     Click="MoveUpButton_Click" ToolTip="Mover para cima" />
@@ -258,9 +266,12 @@
                                                                 <Button Style="{StaticResource RowActionButton}" Content="&#xE710;" Click="AddFavoriteToQueue_Click" ToolTip="Adicionar à fila" />
                                                                 <Button Style="{StaticResource RowActionButton}" Content="&#xEB52;" Foreground="#FF98BB" Click="RemoveFavorite_Click" ToolTip="Remover das favoritas" />
                                                             </StackPanel>
-                                                        </Grid>
+                                                        </StackPanel>
                                                     </Grid>
                                                     <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding IsLocal}" Value="True">
+                                                            <Setter TargetName="EditLocal" Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
                                                         <DataTrigger Value="True"
                                                                      Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}">
                                                             <Setter TargetName="RowTime" Property="Visibility" Value="Collapsed" />
@@ -366,10 +377,17 @@
                                         <TextBlock x:Name="CurrentTitleText" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                                    Text="Nada tocando ainda" FontSize="29" FontWeight="SemiBold" LineHeight="35"
                                                    MaxHeight="105" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="CurrentArtistText" Text="Cole um link para começar" FontSize="19"
+                                        <TextBlock x:Name="CurrentArtistText" Text="Adicione uma música para começar" FontSize="19"
                                                    Foreground="{StaticResource MutedTextBrush}" Margin="0,7,0,0"
                                                    TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                                        <TextBlock x:Name="AttributionText" Margin="0,16,0,0" FontSize="12">
+                                        <Button x:Name="EditCurrent" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,13,0,0"
+                                                Style="{StaticResource GlassButton}" Padding="12,7" Click="EditLocal_Click" FontSize="12">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70F;" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <TextBlock Text="Editar música" />
+                                            </StackPanel>
+                                        </Button>
+                                        <TextBlock x:Name="AttributionText" Visibility="Collapsed" Margin="0,16,0,0" FontSize="12">
                                             <Hyperlink x:Name="AttributionLink" RequestNavigate="AttributionLink_RequestNavigate"
                                                        Foreground="{StaticResource MutedTextBrush}" TextDecorations="None">
                                                 <Run Text="Abrir no SoundCloud" />

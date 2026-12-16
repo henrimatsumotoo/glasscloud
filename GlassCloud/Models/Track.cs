@@ -8,9 +8,14 @@ public sealed class Track
     public string ArtUrl { get; set; } = string.Empty;
     public string PermalinkUrl { get; set; } = string.Empty;
     public long DurationMs { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? LocalPath { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public string LibraryKey => string.IsNullOrWhiteSpace(Id)
+    public bool IsLocal => !string.IsNullOrWhiteSpace(LocalPath);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string LibraryKey => IsLocal ? "local:" + LocalPath!.ToUpperInvariant() : string.IsNullOrWhiteSpace(Id)
         ? (PermalinkUrl ?? string.Empty).Split('?', '#')[0].TrimEnd('/')
         : Id;
 
