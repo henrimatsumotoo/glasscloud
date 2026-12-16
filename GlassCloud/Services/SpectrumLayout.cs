@@ -53,14 +53,18 @@ public static class SpectrumLayout
         {
             // Cada par espelhado representa a mesma faixa, dos graves no centro aos agudos nas pontas.
             var distance = (count - 1) / 2 - Math.Min(index, count - 1 - index);
-            var first = 2 * distance - (count % 2);
-            var a = first >= 0 && first < levels.Length ? Clamp01(levels[first]) : 0;
-            var b = first + 1 < levels.Length ? Clamp01(levels[first + 1]) : 0;
-            var level = Math.Max(a, b);
-            destination[index] = new SpectrumBar(start + index * pitch, barWidth, Clamp01(level));
+            destination[index] = new SpectrumBar(start + index * pitch, barWidth, Peak(levels, count, distance));
         }
 
         return destination.Slice(0, count);
+    }
+
+    internal static double Peak(ReadOnlySpan<float> levels, int count, int distance)
+    {
+        var first = 2 * distance - (count % 2);
+        var a = first >= 0 && first < levels.Length ? Clamp01(levels[first]) : 0;
+        var b = first + 1 < levels.Length ? Clamp01(levels[first + 1]) : 0;
+        return Math.Max(a, b);
     }
 
     /// <summary>

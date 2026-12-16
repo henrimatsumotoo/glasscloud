@@ -84,10 +84,10 @@ public sealed class WidgetPlayer : IDisposable
         }
     }
 
-    public async Task<int> LoadAsync(string url, bool autoPlay)
+    public async Task<int> LoadAsync(string url, bool autoPlay, double startMs = 0)
     {
         var requestId = Interlocked.Increment(ref _requestId);
-        await SendAsync(new WidgetCommand("load", url, autoPlay, requestId));
+        await SendAsync(new WidgetCommand("load", url, autoPlay, requestId, startMs));
         return requestId;
     }
 
@@ -454,6 +454,7 @@ public sealed class WidgetPlayer : IDisposable
               // Estado do player principal, guardado à parte dos eventos da aba de importação.
               let playbackWidgetPlaying = false;
               let playbackPosition = 0;
+              let lastProgressSent = 0;
               let pendingLoad = null;
               let readyHandledFor = -1;
 
@@ -549,8 +550,9 @@ public sealed class WidgetPlayer : IDisposable
                 playbackWidgetPlaying = false;
                 activeUrl = load.url;
                 lastSound = null;
-                pausedSeek = null;
-                lastPosition = 0;
+                pausedSeek = load.startMs > 0 ? load.startMs : null;
+                lastPosition = playbackPosition = pausedSeek ?? 0;
+                lastProgressSent = 0;
                 lastPlaying = false;
                 playbackWidget.setVolume(currentVolume);
                 playbackWidget.getCurrentSound(sound => {
@@ -558,6 +560,7 @@ public sealed class WidgetPlayer : IDisposable
                   emitSound(sound);
                 });
                 if (load.autoPlay) {
+                  applyPausedSeek();
                   playbackWidget.play();
                   // Tente novamente se o primeiro play chegou antes de a nova faixa estar pronta.
                   setTimeout(() => {
@@ -569,7 +572,7 @@ public sealed class WidgetPlayer : IDisposable
                     });
                   }, 2500);
                 } else {
-                  emitState(false, 0);
+                  emitState(false, lastPosition);
                 }
               }
 
@@ -626,6 +629,9 @@ public sealed class WidgetPlayer : IDisposable
                   lastPosition = Math.max(0, Number(progress.currentPosition) || 0);
                   playbackPosition = lastPosition;
                   checkEnd();
+                  // O WPF interpola a posição. Preserve os eventos de controle e de fim.
+                  if (Math.abs(lastPosition - lastProgressSent) < 200) return;
+                  lastProgressSent = lastPosition;
                   emitState(true, lastPosition);
                 });
                 playbackWidget.bind(SC.Widget.Events.ERROR, () => {
@@ -642,7 +648,7 @@ public sealed class WidgetPlayer : IDisposable
                 cancelEndCheck();
                 const requestId = Number(message.requestId) || 0;
                 const autoPlay = Boolean(message.autoPlay);
-                pendingLoad = { requestId: requestId, url: message.url, autoPlay: autoPlay };
+                pendingLoad = { requestId, url: message.url, autoPlay, startMs: Number(message.ms) || 0 };
                 readyHandledFor = -1;
 
                 if (!playbackWidget) {
@@ -739,6 +745,7 @@ public sealed class WidgetPlayer : IDisposable
                       break;
                     case 'seek':
                       cancelEndCheck();
+                      if (pendingLoad) pendingLoad.startMs = Math.max(0, Number(message.ms) || 0);
                       if (playbackWidget && !pendingLoad) {
                         lastPosition = Math.max(0, Number(message.ms) || 0);
                         playbackPosition = lastPosition;

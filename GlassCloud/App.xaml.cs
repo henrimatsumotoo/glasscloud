@@ -7,9 +7,23 @@ namespace GlassCloud;
 public partial class App : Application
 {
     private static readonly object CrashLogLock = new();
+    private EventWaitHandle? _activateWindow;
+    private RegisteredWaitHandle? _activationListener;
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // O evento é criado atomicamente e guarda o sinal mesmo durante a primeira abertura.
+        var activation = new EventWaitHandle(false, EventResetMode.AutoReset,
+            @"Local\GlassCloud.Activate.2BF40874-DB44-465D-929A-25361DC50CF7", out var first);
+        if (!first)
+        {
+            activation.Set();
+            activation.Dispose();
+            Shutdown();
+            return;
+        }
+        _activateWindow = activation;
+
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             LogCrash(args.ExceptionObject as Exception ?? new Exception("Erro não gerenciado desconhecido."));
@@ -19,6 +33,26 @@ public partial class App : Application
             args.SetObserved();
         };
         base.OnStartup(e);
+        MainWindow = new MainWindow();
+        MainWindow.Show();
+        _activationListener = ThreadPool.RegisterWaitForSingleObject(activation,
+            (_, _) => Dispatcher.InvokeAsync(ActivatePlayer), null, Timeout.Infinite, false);
+    }
+
+    private void ActivatePlayer()
+    {
+        if (MainWindow is not { IsVisible: true } window) return;
+        if (window.WindowState == WindowState.Minimized)
+            SystemCommands.RestoreWindow(window);
+        var dialog = window.OwnedWindows.OfType<Window>().LastOrDefault(w => w.IsVisible);
+        (dialog ?? window).Activate();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _activationListener?.Unregister(null);
+        _activateWindow?.Dispose();
+        base.OnExit(e);
     }
 
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

@@ -9,17 +9,17 @@ namespace GlassCloud;
 
 public partial class MainWindow
 {
-    private TrackMotion _entry = null!, _fold = null!, _stretch = null!, _rail = null!, _pauseMorph = null!;
+    private TrackMotion _fold = null!, _stretch = null!, _rail = null!, _pauseMorph = null!;
     private TrackMotion _tabFast = null!, _tabSlow = null!, _toolReveal = null!;
     private bool _island, _volumeMode;
-    private double _rightEdge;
+    private TrackMotion _entry = null!;
     private double _previousMorph = -1;
     private bool _layoutAnimating;
 
     private void InitializePlayerMotion()
     {
         var clock = _motionClock;
-        _entry = clock.Track(.4, .83);
+        _entry = clock.Track(.38, .8);
         _fold = clock.Track(.38, .84);
         _stretch = clock.Track(.3);
         _rail = clock.Track(.28);
@@ -60,10 +60,9 @@ public partial class MainWindow
     {
         if (e.LeftButton != MouseButtonState.Pressed) return;
         if (e.ClickCount == 2) IslandButton_Click(sender, e);
-        else if (_fold.IsSettled(_motionClock.Animator.Now))
+        else if (!_layoutAnimating)
         {
             DragMove();
-            _rightEdge = Left + Width;
         }
         e.Handled = true;
     }
@@ -79,45 +78,66 @@ public partial class MainWindow
         if (PopRail.IsMouseCaptured) PopRail.ReleaseMouseCapture();
         SleepMenu.IsOpen = false;
         _island = !_island;
+        UpdateProgressClock();
         // Ao expandir, reserve a área antes do primeiro quadro.
-        if (!_island && Width < 528) SetPopoutBounds(528, 344);
+        if (!_island && Width < 528)
+        {
+            SetPopoutBounds(528, 344);
+            WindowSurface.UpdateLayout();
+        }
         _layoutAnimating = true;
         _fold.SetTarget(_island ? 1 : 0);
+    }
+
+    private void ApplyPopoutLayout(double entry, double fold)
+    {
+        var width = Math.Max(1, WindowSurface.ActualWidth);
+        var height = Math.Max(1, WindowSurface.ActualHeight);
+        PopSurface.Width = width + (504 - 202 * fold - width) * entry;
+        PopSurface.Height = height + (320 - 252 * fold - height) * entry;
+        PopSurface.CornerRadius = new CornerRadius(28 + (13 - 7 * fold) * entry);
+
+        // O fundo preto cobre a biblioteca antes que ela desapareça.
+        LibraryScale.ScaleX = PopSurface.Width / width;
+        LibraryScale.ScaleY = PopSurface.Height / height;
+        PopSurface.Opacity = EaseRange(entry, .06, .53);
+        AcrylicFallback.Opacity = 1 - EaseRange(entry, .53, .68);
+        PopScale.ScaleX = PopScale.ScaleY = 1 + (1 - entry) * .42;
+        var content = EaseRange(entry, .24, .84);
+        var island = EaseRange(fold, .34, .66);
+        PopFit.Opacity = content * (1 - island);
+        IslandBody.Opacity = content * island;
+        PopFit.IsHitTestVisible = island < .5;
+        IslandBody.IsHitTestVisible = island >= .5;
+        PopFit.Visibility = PopFit.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
+        IslandBody.Visibility = IslandBody.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdatePopout(double now)
     {
         if (_layoutAnimating)
         {
-            var t = Math.Clamp(_fold.Evaluate(now), 0, 1);
-            var p = Math.Clamp(_entry.Evaluate(now), 0, 1);
-            var width = 528 - 202 * t;
-            var height = 344 - 252 * t;
-            var w = _fullBounds.Width + (width - _fullBounds.Width) * p;
-            var h = _fullBounds.Height + (height - _fullBounds.Height) * p;
-            PopSurface.Width = w - 24;
-            PopSurface.Height = h - 24;
-            PopSurface.CornerRadius = new CornerRadius(28 + 13 * p - 7 * t);
-            PopSurface.Opacity = EaseRange(p, .12, .84);
-            AcrylicFallback.Opacity = 1 - EaseRange(p, .1, .82);
-            LibraryScale.ScaleX = (w - 24) / (_fullBounds.Width - 24);
-            LibraryScale.ScaleY = (h - 24) / (_fullBounds.Height - 24);
-            PopScale.ScaleX = PopScale.ScaleY = 1 + (1 - p) * .48 - t * .38;
-            PopBody.Opacity = EaseRange(p, .27, .97) * (1 - EaseRange(t, .02, .55));
-            IslandBody.Opacity = EaseRange(t, .35, .98);
-            PopBody.Visibility = PopBody.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
-            IslandBody.Visibility = IslandBody.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var fold = Math.Clamp(_fold.Evaluate(now), 0, 1);
+            var entry = Math.Clamp(_entry.Evaluate(now), 0, 1);
+            ApplyPopoutLayout(entry, fold);
             if (_entry.IsSettled(now) && _fold.IsSettled(now))
             {
                 _layoutAnimating = false;
                 if (_compact)
                 {
                     AcrylicFallback.Visibility = Visibility.Collapsed;
-                    SetPopoutBounds(width, height);
+                    if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+                    SetPopoutBounds(PopSurface.Width + 24, PopSurface.Height + 24);
                 }
-                else PopSurface.Visibility = Visibility.Collapsed;
+                else
+                {
+                    PopSurface.Visibility = Visibility.Collapsed;
+                    PlayerChrome.ResizeBorderThickness = new Thickness(7);
+                    if (Keyboard.FocusedElement == null) CompactButton.Focus();
+                }
             }
         }
+
         var hover = Math.Clamp(_toolReveal.Evaluate(now), 0, 1);
         Reveal(PopTools, hover);
         Reveal(IslandButton, hover);
@@ -147,7 +167,6 @@ public partial class MainWindow
     {
         Width = width;
         Height = height;
-        Left = _rightEdge - width;
     }
 
     private void DrawPlayShape(double t)
@@ -184,7 +203,8 @@ public partial class MainWindow
         if (!_compact) return;
         var fraction = _volumeMode ? VolumeSlider.Value / 100 :
             _durationMs > 0 ? ProgressSlider.Value/_durationMs : 0;
-        RailPosition.X = RailFill.Width = 444 * Math.Clamp(fraction, 0, 1);
+        RailPosition.X = 444 * Math.Clamp(fraction, 0, 1);
+        RailClip.Rect = new Rect(0, 0, RailPosition.X, 10);
         PopElapsed.Text = _volumeMode ? "Volume" : PositionText.Text;
         PopRemaining.Text = _volumeMode ? $"{VolumeSlider.Value:0}%" : DurationText.Text;
     }

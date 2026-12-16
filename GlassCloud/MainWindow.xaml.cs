@@ -12,6 +12,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using GlassCloud.Models;
 using GlassCloud.Services;
+using Microsoft.Web.WebView2.Wpf;
 
 namespace GlassCloud;
 
@@ -24,7 +25,9 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _sleepDisplayTimer;
     private readonly DispatcherTimer _settingsTimer;
     private readonly AppSettings _settings;
-    private readonly WidgetPlayer _player;
+    private WidgetPlayer _player;
+    private WebView2 _webView = new();
+    private readonly DispatcherTimer _releaseWidgetTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private ScrollViewer? _queueScrollViewer;
     private bool _scrolling;
     private double _latestPositionMs;
@@ -43,6 +46,7 @@ public partial class MainWindow : Window
     private int _playId;
     private int _activeRequestId = -1;
     private bool _playerReady;
+    private readonly DispatcherTimer _progressTimer = new(DispatcherPriority.Background);
     private bool _restoringSettings;
     private Track? _loadedTrack;
     private NowPlayingState? _nowPlaying;
@@ -70,14 +74,10 @@ public partial class MainWindow : Window
         });
         _sleepDisplayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(.5) };
         _sleepDisplayTimer.Tick += (_, _) => UpdateSleepTimer();
-        _sleepDisplayTimer.Start();
+        _progressTimer.Tick += ProgressFrame;
 
-        _player = new WidgetPlayer(PlayerWebView);
-        _player.Ready += Player_Ready;
-        _player.StateChanged += Player_StateChanged;
-        _player.Finished += Player_Finished;
-        _player.SoundChanged += Player_SoundChanged;
-        _player.ErrorOccurred += Player_ErrorOccurred;
+        _player = CreateWidgetPlayer();
+        _releaseWidgetTimer.Tick += ReleaseIdleWidget;
         VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
 
         // O espectro só escuta; não manda nada para o widget.
@@ -184,29 +184,59 @@ public partial class MainWindow : Window
             });
 
         var restored = _queue.Current;
-        if (restored is { IsLocal: true }) await PlayTrackAsync(restored, autoPlay: false);
-        var initialPlayId = _playId;
-        try
+        if (restored is null)
         {
-            await _player.InitializeAsync();
-            _playerReady = true;
-            await _player.SetVolumeAsync(VolumeSlider.Value);
-            if (initialPlayId != _playId || restored?.IsLocal == true || _queue.Current != restored) return;
-            if (restored is null)
-            {
-                StatusText.Text = "Adicione músicas do computador ou do SoundCloud.";
-            }
-            else
-            {
-                await PlayTrackAsync(restored, autoPlay: false);
-            }
+            StatusText.Text = "Adicione músicas do computador ou do SoundCloud.";
+            return;
         }
-        catch (Exception exception)
+        if (!restored.IsLocal && ShowWidgetCheck.IsChecked != true)
         {
-            if (_queue.Current?.IsLocal == true) return;
-            StatusText.Text = "Não foi possível iniciar o SoundCloud. Verifique o WebView2 e sua conexão.";
-            StatusText.ToolTip = exception.Message;
+            // A fila salva já tem os dados para mostrar a faixa antes do primeiro play.
+            UpdateProgress(0);
+            StatusText.Text = "Pronta para tocar.";
+            return;
         }
+        await PlayTrackAsync(restored, autoPlay: false);
+    }
+
+    private WidgetPlayer CreateWidgetPlayer()
+    {
+        WidgetHost.Children.Insert(0, _webView);
+        var player = new WidgetPlayer(_webView);
+        player.Ready += Player_Ready;
+        player.StateChanged += Player_StateChanged;
+        player.Finished += Player_Finished;
+        player.SoundChanged += Player_SoundChanged;
+        player.ErrorOccurred += Player_ErrorOccurred;
+        return player;
+    }
+
+    private void ScheduleWidgetRelease()
+    {
+        _releaseWidgetTimer.Stop();
+        if (_playerReady && !_importing && !_closingAnimation && _activeRequestId < 0)
+            _releaseWidgetTimer.Start();
+    }
+
+    private void ReleaseIdleWidget(object? sender, EventArgs e)
+    {
+        _releaseWidgetTimer.Stop();
+        if (_activeRequestId >= 0 || _importing || _closingAnimation) return;
+        _playerReady = false;
+        WidgetHost.Children.Remove(_webView);
+        _player.Dispose();
+        _webView = new WebView2();
+        WidgetPlaceholder.Visibility = Visibility.Visible;
+        _player = CreateWidgetPlayer();
+    }
+
+    private async Task EnsurePlayerAsync()
+    {
+        _releaseWidgetTimer.Stop();
+        if (_playerReady) return;
+        await _player.InitializeAsync();
+        await _player.SetVolumeAsync(VolumeSlider.Value);
+        _playerReady = true;
     }
 
     private static DoubleAnimation EntranceScaleAnimation() => new(0.98, 1, TimeSpan.FromMilliseconds(420))
@@ -221,8 +251,9 @@ public partial class MainWindow : Window
             _settingsTimer.Stop();
             SaveSettingsNow();
             _sleepDisplayTimer.Stop();
+            _releaseWidgetTimer.Stop();
             _playLoaderDelay.Stop();
-            CompositionTarget.Rendering -= ProgressFrame;
+            _progressTimer.Stop();
             _motionClock.Dispose();
             CloseLocal();
             _player.Dispose();
@@ -254,6 +285,7 @@ public partial class MainWindow : Window
         WindowSurface.Margin = new Thickness(maximized ? 0 : 12);
         AcrylicFallback.CornerRadius = new CornerRadius(maximized ? 0 : 28);
         RefreshSpectrum();
+        UpdateProgressClock();
     }
 
     /// <summary>
@@ -262,14 +294,19 @@ public partial class MainWindow : Window
     /// </summary>
     private void RefreshSpectrum()
     {
-        var hidden = _compact || WindowState == WindowState.Minimized || !IsVisible;
+        var hidden = _compact || WindowState == WindowState.Minimized || !IsVisible || ShowSpectrumCheck.IsChecked != true;
         _spectrumSource.Suspend = hidden;
-        _spectrumSource.IsPlaying = _isPlaying || _player.IsDocumentPlayingAudio;
+        _spectrumSource.IsPlaying = _isPlaying;
         _spectrumSource.Volume = VolumeSlider.Value / 100;
         _loopbackSource.Suspend = hidden;
         _loopbackSource.IsPlaying = _spectrumSource.IsPlaying;
 
-        // A fonte simulada ou real segue o mesmo interruptor; a seleção vive em ApplySpectrumSource.
+        if (!hidden && _isPlaying && LoopbackSourceRadio.IsChecked == true && !_closingAnimation)
+        {
+            _loopbackSource.Start();
+            ShowSpectrumFallbackNote();
+        }
+        else _loopbackSource.Stop();
         Spectrum.Wake();
     }
 
@@ -318,7 +355,7 @@ public partial class MainWindow : Window
 
             if (!ReferenceEquals(track, _loadedTrack))
             {
-                await PlayTrackAsync(track, autoPlay: true);
+                await PlayTrackAsync(track, autoPlay: true, startMs: _latestPositionMs);
                 return;
             }
 
@@ -349,7 +386,7 @@ public partial class MainWindow : Window
         _nowPlayingHold = _nowPlaying;
         SetPlaying(playing);
     }
-    private async Task PlayTrackAsync(Track track, bool autoPlay)
+    private async Task PlayTrackAsync(Track track, bool autoPlay, double startMs = 0)
     {
         var playId = ++_playId;
         try
@@ -366,10 +403,13 @@ public partial class MainWindow : Window
                 if (wasOnline) await _player.PauseAsync();
                 if (playId != _playId) return;
                 OpenLocal(track);
+                ScheduleWidgetRelease();
             }
             else
             {
-                requestId = await _player.LoadAsync(track.PermalinkUrl, autoPlay);
+                await EnsurePlayerAsync();
+                if (playId != _playId || _closingAnimation) return;
+                requestId = await _player.LoadAsync(track.PermalinkUrl, autoPlay, startMs);
                 if (playId != _playId && _queue.Current?.IsLocal == true) await _player.PauseAsync();
             }
             if (playId != _playId)
@@ -382,10 +422,10 @@ public partial class MainWindow : Window
             _nowPlaying = NowPlayingState.Loaded(track).With(playing: autoPlay);
             _nowPlayingHold = autoPlay && !track.IsLocal ? _nowPlaying : null;
             ShowTrack(track);
-            _latestPositionMs = 0;
+            _latestPositionMs = startMs;
             _lastProgressAt = Stopwatch.GetTimestamp();
             _durationMs = track.DurationMs;
-            UpdateProgress(0);
+            UpdateProgress(startMs);
             if (autoPlay) _local?.Play();
             SetPlaying(autoPlay);
             SelectCurrentInLibrary(scroll: true);
@@ -609,20 +649,10 @@ public partial class MainWindow : Window
         _isPlaying = playing;
         PlaybackLabel.Text = playing ? "Agora tocando" : _loadedTrack is null ? "Player" : "Em pausa";
 
-        // A fonte simulada segue o estado de reprodução do widget (e o próprio WebView2, quando diz).
-        // A view só anima com fonte ativa, então cada mudança de estado a acorda.
-        _spectrumSource.IsPlaying = playing || _player.IsDocumentPlayingAudio;
-        _loopbackSource.IsPlaying = _spectrumSource.IsPlaying;
-        Spectrum.Wake();
-
+        RefreshSpectrum();
+        UpdateProgressClock();
         if (changed)
         {
-            if (playing)
-            {
-                _lastProgressFrame = Stopwatch.GetTimestamp();
-                CompositionTarget.Rendering += ProgressFrame;
-            }
-            else CompositionTarget.Rendering -= ProgressFrame;
             _pauseMorph.SetTarget(playing ? 1 : 0);
             AnimateCover(playing);
         }
@@ -640,9 +670,11 @@ public partial class MainWindow : Window
 
     private void UpdateArtwork(string artworkUrl)
     {
+        var candidate = ArtworkUrl.Upgrade(artworkUrl);
+        if (CurrentArtworkImage.Source is BitmapImage existing && existing.UriSource?.AbsoluteUri == candidate)
+            return;
         _coverPalette = null;
         ApplySpectrumPalette();
-        var candidate = ArtworkUrl.Upgrade(artworkUrl);
         if (string.IsNullOrWhiteSpace(candidate) || !Uri.TryCreate(candidate, UriKind.Absolute, out var uri))
         {
             CurrentArtworkImage.Source = null;
@@ -679,7 +711,8 @@ public partial class MainWindow : Window
 
     private void UpdateCoverPalette(BitmapImage image)
     {
-        if (CurrentArtworkImage.Source != image || image.PixelWidth == 0 || image.PixelHeight == 0) return;
+        if (CoverColorsRadio.IsChecked != true || CurrentArtworkImage.Source != image ||
+            image.PixelWidth == 0 || image.PixelHeight == 0) return;
         try
         {
             // Reduz a capa a uma amostra de cor sem percorrer todos os pixels em C#.
@@ -697,6 +730,18 @@ public partial class MainWindow : Window
             _coverPalette = null;
             ApplySpectrumPalette();
         }
+    }
+
+    private void UpdateProgressClock()
+    {
+        _progressTimer.Stop();
+        if (!_isPlaying || _island || WindowState == WindowState.Minimized) return;
+        _lastProgressFrame = Stopwatch.GetTimestamp();
+        // Um quarto de pixel por atualização já mantém o avanço suave em faixas longas.
+        var width = _compact ? 444 : Math.Max(1, ProgressSlider.ActualWidth);
+        _progressTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_durationMs / (4 * width), 16, 100));
+        _progressTimer.Start();
+        ProgressFrame(this, EventArgs.Empty);
     }
 
     private void ProgressFrame(object? sender, EventArgs e)
@@ -1073,6 +1118,7 @@ public partial class MainWindow : Window
         _loadedTrack = null;
         RefreshFavorite();
         _activeRequestId = -1;
+        ScheduleWidgetRelease();
         _latestPositionMs = 0;
         _durationMs = 0;
         SetPlaying(false);
@@ -1146,10 +1192,12 @@ public partial class MainWindow : Window
         ScheduleSettingsSave();
     }
 
-    private void ShowWidgetCheck_Click(object sender, RoutedEventArgs e)
+    private async void ShowWidgetCheck_Click(object sender, RoutedEventArgs e)
     {
         ApplyShowWidget();
         ScheduleSettingsSave();
+        if (ShowWidgetCheck.IsChecked == true && _loadedTrack is null && _queue.Current is { IsLocal: false } track)
+            await PlayTrackAsync(track, autoPlay: false, startMs: _latestPositionMs);
     }
 
     private void AmbientGlowCheck_Click(object sender, RoutedEventArgs e)
@@ -1195,6 +1243,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_coverPalette is null && CurrentArtworkImage.Source is BitmapImage { IsDownloading: false } image)
+            UpdateCoverPalette(image);
         ApplySpectrumPalette();
         ScheduleSettingsSave();
     }
@@ -1211,28 +1261,8 @@ public partial class MainWindow : Window
             ? "Analisa a saída do sistema em tempo real. Só as magnitudes ficam em memória."
             : SimulatedSpectrumSource.Label;
 
-        var previous = Spectrum.SpectrumSource;
-        ISpectrumSource active = _spectrumSource;
-        if (loopback)
-        {
-            _loopbackSource.SetBandCount(Spectrum.BarCount);
-            _loopbackSource.Start();
-            active = _loopbackSource.IsAvailable ? _loopbackSource : _spectrumSource;
-            SpectrumSourceNote.Text = _loopbackSource.Status is null
-                ? "Analisa a saída do sistema em tempo real. Só as magnitudes ficam em memória."
-                : _loopbackSource.Status;
-        }
-        else
-        {
-            _loopbackSource.Stop();
-        }
-
-        if (ShowSpectrumCheck?.IsChecked == true && !ReferenceEquals(previous, active))
-        {
-            Spectrum.SpectrumSource = active;
-        }
-
-        Spectrum.Wake();
+        _loopbackSource.SetBandCount(Spectrum.BarCount);
+        ApplySpectrumVisibility();
     }
 
     private void ApplySpectrumVisibility()
@@ -1240,18 +1270,8 @@ public partial class MainWindow : Window
         var visible = ShowSpectrumCheck.IsChecked == true;
         Spectrum.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         SpectrumRowDefinition.Height = visible ? new GridLength(60) : new GridLength(0);
-        if (!visible)
-        {
-            Spectrum.SpectrumSource = null;
-            _loopbackSource.Stop();
-        }
-        else
-        {
-            Spectrum.SpectrumSource = ActiveSpectrumSource;
-            ShowSpectrumFallbackNote();
-        }
-
-        Spectrum.Wake();
+        Spectrum.SpectrumSource = visible ? ActiveSpectrumSource : null;
+        RefreshSpectrum();
     }
 
     /// <summary>
@@ -1291,8 +1311,14 @@ public partial class MainWindow : Window
         WidgetArea.Visibility = !_compact && _queue.Current?.IsLocal != true && ShowWidgetCheck.IsChecked == true
             ? Visibility.Visible : Visibility.Collapsed;
 
+    private void AmbientLayer_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var radius = Math.Max(0, PlayerPanel.CornerRadius.TopLeft - PlayerPanel.BorderThickness.Left);
+        AmbientLayer.Clip = new RectangleGeometry(new Rect(e.NewSize), radius, radius);
+    }
+
     private void ApplyAmbientGlow() =>
-        AmbientImage.Visibility = AmbientGlowCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        AmbientLayer.Visibility = AmbientGlowCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
     private void RestoreSettings()
     {
@@ -1339,9 +1365,7 @@ public partial class MainWindow : Window
             PresetColorsRadio.IsChecked = saved.SpectrumColors == SpectrumColorMode.Preset;
             CoverColorsRadio.IsChecked = saved.SpectrumColors == SpectrumColorMode.Cover;
             ApplySpectrumSource();
-            ApplySpectrumVisibility();
             ApplySpectrumPalette();
-            RefreshSpectrum();
 
             if (_queue.Items.Count > 0)
             {
@@ -1543,6 +1567,7 @@ public partial class MainWindow : Window
 
         try
         {
+            await EnsurePlayerAsync();
             var tracks = await _player.ProbeAsync(validation.NormalizedUrl);
             var firstIndex = _queue.Items.Count;
             var added = 0;
@@ -1592,6 +1617,7 @@ public partial class MainWindow : Window
         finally
         {
             _importing = false;
+            ScheduleWidgetRelease();
             LinkInput.IsEnabled = true;
             LinkInput.Focus();
         }

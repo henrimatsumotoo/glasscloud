@@ -28,54 +28,47 @@ public partial class MainWindow
         SettingsPanel.Visibility = Visibility.Collapsed;
         SleepMenu.IsOpen = false;
         if (PopRail.IsMouseCaptured) PopRail.ReleaseMouseCapture();
-        _compact = !_compact;
-        if (_compact)
+        if (!_compact && !_layoutAnimating)
         {
             _wasMaximized = WindowState == WindowState.Maximized;
-            if (_wasMaximized) WindowState = WindowState.Normal;
-            _fullBounds = new Rect(Left, Top, ActualWidth, ActualHeight);
+            _fullBounds = _wasMaximized ? RestoreBounds : new Rect(Left, Top, ActualWidth, ActualHeight);
         }
 
-        _island = false;
-        _volumeMode = false;
-        if (_compact)
-        {
-            _fold.Snap(0);
-            _rightEdge = _fullBounds.Right;
-        }
+        _compact = !_compact;
+        _island = _volumeMode = false;
+        _fold.SetTarget(0);
         _stretch.Snap(0);
         _rail.Snap(0);
+        _layoutAnimating = true;
+        PlayerChrome.ResizeBorderThickness = new Thickness(0);
         AcrylicFallback.IsHitTestVisible = !_compact;
-        AcrylicFallback.Visibility = Visibility.Visible;
         PopSurface.IsHitTestVisible = _compact;
         PopSurface.Visibility = Visibility.Visible;
-        ResizeMode = _compact ? ResizeMode.NoResize : ResizeMode.CanResize;
+
         if (_compact)
         {
             MinWidth = 300;
             MinHeight = 80;
-        }
-        else
-        {
-            Width = _fullBounds.Width;
-            Height = _fullBounds.Height;
-            Left = _fullBounds.Left;
-            Top = _fullBounds.Top;
-            MinWidth = 960;
-            MinHeight = 660;
-            if (_wasMaximized) WindowState = WindowState.Maximized;
-        }
-        _layoutAnimating = true;
-        _entry.SetTarget(_compact ? 1 : 0);
-        ApplyShowWidget();
-        RefreshSpectrum();
-        if (_compact)
-        {
-            UpdatePopout(_motionClock.Animator.Now);
             UpdateRail();
             Focus();
         }
-        else CompactButton.Focus();
+        else
+        {
+            Left = _fullBounds.Left;
+            Top = _fullBounds.Top;
+            Width = _fullBounds.Width;
+            Height = _fullBounds.Height;
+            MinWidth = 960;
+            MinHeight = 660;
+            if (_wasMaximized) WindowState = WindowState.Maximized;
+            AcrylicFallback.Visibility = Visibility.Visible;
+            WindowSurface.UpdateLayout();
+        }
+        _entry.SetTarget(_compact ? 1 : 0);
+        UpdatePopout(_motionClock.Animator.Now);
+        ApplyShowWidget();
+        RefreshSpectrum();
+        UpdateProgressClock();
     }
 
     private void VolumeSlider_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -105,11 +98,13 @@ public partial class MainWindow
         if (_sleepTimer.TryExpire()) PauseForSleep();
         if (_sleepTimer.Remaining is { } remaining)
         {
+            _sleepDisplayTimer.Start();
             SleepRemaining.Text = FormatTime(Math.Ceiling(remaining.TotalSeconds) * 1000);
             CancelSleep.Visibility = SleepRemaining.Visibility = Visibility.Visible;
         }
-        else if (SleepRemaining.Visibility == Visibility.Visible)
+        else
         {
+            _sleepDisplayTimer.Stop();
             CancelSleep.Visibility = SleepRemaining.Visibility = Visibility.Collapsed;
         }
     }

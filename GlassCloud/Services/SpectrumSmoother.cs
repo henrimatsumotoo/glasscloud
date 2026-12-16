@@ -42,11 +42,13 @@ public sealed class SpectrumSmoother
         double attackPerSecond = DefaultAttackPerSecond, double decayPerSecond = DefaultDecayPerSecond)
     {
         var count = Math.Min(values.Length, _levels.Length);
+        var attack = 1 - Math.Exp(-attackPerSecond * Math.Max(0, seconds));
+        var decay = 1 - Math.Exp(-decayPerSecond * Math.Max(0, seconds));
         for (var index = 0; index < count; index++)
         {
             var target = float.IsNaN(values[index]) ? 0 : Math.Clamp((double)values[index], 0, 1);
-            var rate = target > _levels[index] ? attackPerSecond : decayPerSecond;
-            _levels[index] = Smooth(_levels[index], target, seconds, rate, rate);
+            var blend = target > _levels[index] ? attack : decay;
+            _levels[index] = (float)Math.Clamp(_levels[index] + (target - _levels[index]) * blend, 0, 1);
             values[index] = _levels[index];
         }
     }

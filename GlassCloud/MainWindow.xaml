@@ -3,7 +3,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:webview="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         xmlns:controls="clr-namespace:GlassCloud.Controls"
         mc:Ignorable="d"
         x:Name="RootWindow"
@@ -15,7 +14,7 @@
         FontFamily="{StaticResource BodyFont}"
         PreviewKeyDown="Window_PreviewKeyDown" Loaded="Window_Loaded" Closing="Window_Closing" StateChanged="Window_StateChanged">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="48" GlassFrameThickness="-1" CornerRadius="0"
+        <WindowChrome x:Name="PlayerChrome" CaptionHeight="48" GlassFrameThickness="-1" CornerRadius="0"
                       ResizeBorderThickness="7" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
 
@@ -28,8 +27,8 @@
             </TransformGroup>
         </Grid.RenderTransform>
 
-        <Border x:Name="AcrylicFallback" Style="{StaticResource GlassCard}" Background="#EF0B0B0C" RenderTransformOrigin="1,0">
-            <Border.RenderTransform><ScaleTransform x:Name="LibraryScale"/></Border.RenderTransform>
+        <Border x:Name="AcrylicFallback" Style="{StaticResource GlassCard}" Background="#EF0B0B0C">
+            <Border.RenderTransform><ScaleTransform x:Name="LibraryScale" /></Border.RenderTransform>
             <Grid>
                 <Grid>
                     <Grid.RowDefinitions>
@@ -166,7 +165,9 @@
                                         </Grid>
                                         <ListBox x:Name="QueueList" Tag="{Binding IsChecked, ElementName=FavoritesTab}" Grid.Row="1"
                                                  ItemContainerStyle="{StaticResource QueueItem}" Background="Transparent"
-                                                 BorderThickness="0" ScrollViewer.CanContentScroll="False"
+                                                 BorderThickness="0" ScrollViewer.CanContentScroll="True"
+                                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                                 VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0.5"
                                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                                                  PreviewMouseWheel="QueueList_PreviewMouseWheel"
@@ -300,14 +301,19 @@
                             </Grid>
                         </Border>
 
-                        <Border x:Name="PlayerPanel" Grid.Column="2" Style="{StaticResource GlassCard}" Background="Black" Padding="36,24">
+                        <Border x:Name="PlayerPanel" Grid.Column="2" Style="{StaticResource GlassCard}" Background="Black" Padding="0">
                             <Grid>
-                            <Viewbox Stretch="Fill" IsHitTestVisible="False" Opacity=".17">
-                                <Image x:Name="AmbientImage" Width="96" Height="96" Stretch="UniformToFill">
-                                    <Image.Effect><BlurEffect Radius="18" /></Image.Effect>
-                                </Image>
-                            </Viewbox>
-                            <Grid>
+                            <Grid x:Name="AmbientLayer" IsHitTestVisible="False" Opacity=".17" SizeChanged="AmbientLayer_SizeChanged">
+                                <Viewbox Stretch="Fill" RenderTransformOrigin=".5,.5">
+                                    <Viewbox.RenderTransform>
+                                        <ScaleTransform ScaleX="1.35" ScaleY="1.35" />
+                                    </Viewbox.RenderTransform>
+                                    <Image x:Name="AmbientImage" Width="96" Height="96" Stretch="UniformToFill">
+                                        <Image.Effect><BlurEffect Radius="18" /></Image.Effect>
+                                    </Image>
+                                </Viewbox>
+                            </Grid>
+                            <Grid Margin="36,24">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
@@ -447,7 +453,6 @@
                                     <Border x:Name="WidgetArea" Visibility="Collapsed" Height="132" Margin="0,12,0,0" CornerRadius="15"
                                             Background="#24090D14" BorderBrush="#20FFFFFF" BorderThickness="1">
                                         <Grid x:Name="WidgetHost">
-                                            <webview:WebView2 x:Name="PlayerWebView" />
                                             <TextBlock x:Name="WidgetPlaceholder" Text="Carregando o widget oficial do SoundCloud…"
                                                        Foreground="{StaticResource MutedTextBrush}" FontSize="11"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -523,12 +528,13 @@
                 </Grid>
             </Grid>
         </Border>
-        <Border x:Name="PopSurface" Background="Black" HorizontalAlignment="Right" VerticalAlignment="Top" CornerRadius="41" Visibility="Collapsed"
+        <Border x:Name="PopSurface" Background="Black" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="41" Visibility="Collapsed"
                 WindowChrome.IsHitTestVisibleInChrome="True" TextElement.FontFamily="{StaticResource BodyFont}"
                 MouseWheel="VolumeSlider_PreviewMouseWheel" MouseLeftButtonDown="Pop_Drag">
 
             <Grid ClipToBounds="True">
-                <Grid x:Name="PopBody" RenderTransformOrigin=".5,.5" Width="504" Height="320" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Viewbox x:Name="PopFit" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Grid x:Name="PopBody" RenderTransformOrigin=".5,.5" Width="504" Height="320">
                     <Grid.RenderTransform><ScaleTransform x:Name="PopScale"/></Grid.RenderTransform>
                     <Grid.Resources>
                         <Style TargetType="TextBlock">
@@ -580,7 +586,9 @@
                         <Grid x:Name="RailInk" RenderTransformOrigin=".5,.5" IsHitTestVisible="False">
                             <Grid.RenderTransform><ScaleTransform x:Name="RailScale" /></Grid.RenderTransform>
                             <Border x:Name="RailTrack" Background="#292929" Height="6" CornerRadius="3"/>
-                            <Border x:Name="RailFill" Background="White" HorizontalAlignment="Left" Width="0" Height="6" CornerRadius="3" />
+                            <Border x:Name="RailFill" Background="White" Height="6" CornerRadius="3">
+                                <Border.Clip><RectangleGeometry x:Name="RailClip" /></Border.Clip>
+                            </Border>
                             <Ellipse x:Name="RailThumb" Width="12" Height="12" Fill="White" HorizontalAlignment="Left" Margin="-6,0,0,0">
                                 <Ellipse.RenderTransform><TranslateTransform x:Name="RailPosition"/></Ellipse.RenderTransform>
                             </Ellipse>
@@ -610,6 +618,7 @@
                                 IsEnabled="{Binding IsEnabled, ElementName=FavoriteButton}" ToolTip="{Binding ToolTip, ElementName=FavoriteButton}" />
                     </Grid>
                 </Grid>
+                </Viewbox>
                 <Grid x:Name="IslandBody" Background="Transparent" Width="302" Height="68" Visibility="Collapsed">
                     <Border CornerRadius="14" Height="46" Width="46" HorizontalAlignment="Left" Margin="12,0"
                             MouseEnter="IslandCover_Enter" ToolTip="Expandir player">

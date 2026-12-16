@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using NAudio.Dsp;
 using NAudio.Wave;
 
@@ -24,7 +23,8 @@ public sealed class LoopbackSpectrumSource : ISpectrumSource
     private readonly Complex[] _complex = new Complex[FftSize];
     private readonly float[] _smooth = new float[SpectrumSmoother.MaxBars];
     private readonly float[] _latest = new float[SpectrumSmoother.MaxBars];
-    private readonly List<float> _pending = new(FftSize * 4);
+    private readonly float[] _window = new float[FftSize];
+    private int _buffered;
     private readonly float[] _frameBands = new float[SpectrumSmoother.MaxBars];
     private int _bandCount = 64;
     private SpectrumAnalysis.Band[] _bands = Array.Empty<SpectrumAnalysis.Band>();
@@ -35,6 +35,12 @@ public sealed class LoopbackSpectrumSource : ISpectrumSource
     private string? _failure;
 
     public bool IsPlaying { get; set; }
+
+    public LoopbackSpectrumSource()
+    {
+        Array.Fill(_window, 1f);
+        SpectrumAnalysis.Hann(_window, _window);
+    }
 
     /// <summary>A view não está visível: nem vale a pena calcular.</summary>
     public bool Suspend { get; set; }
@@ -132,8 +138,9 @@ public sealed class LoopbackSpectrumSource : ISpectrumSource
     {
         lock (_sync)
         {
-            if (!_running)
+            if (!_running || !IsActive || sender != _capture)
             {
+                _buffered = 0;
                 return;
             }
 
@@ -143,7 +150,13 @@ public sealed class LoopbackSpectrumSource : ISpectrumSource
             }
 
             var blocking = _channels * 4; // float32 intercalado
-            for (var offset = 0; offset + blocking <= e.BytesRecorded; offset += blocking)
+            var samples = e.BytesRecorded / blocking;
+            var take = Math.Min(samples, FftSize);
+            var keep = Math.Min(_buffered, FftSize - take);
+            if (keep > 0 && keep < _buffered)
+                Array.Copy(_mono, _buffered - keep, _mono, 0, keep);
+            _buffered = keep;
+            for (var offset = (samples - take) * blocking; offset + blocking <= e.BytesRecorded; offset += blocking)
             {
                 float sum = 0;
                 for (var channel = 0; channel < _channels; channel++)
@@ -151,15 +164,15 @@ public sealed class LoopbackSpectrumSource : ISpectrumSource
                     sum += BitConverter.ToSingle(e.Buffer, offset + channel * 4);
                 }
 
-                _pending.Add(sum / _channels);
+                _mono[_buffered++] = sum / _channels;
             }
 
             // Uma única FFT por bloco recebido, sempre sobre o trecho mais recente: se o bloco
             // acumulou mais que duas janelas, o que ficou para trás é descartado.
-            if (_pending.Count >= FftSize * 2)
+            if (_buffered == FftSize)
             {
                 ComputeFrame();
-                _pending.RemoveRange(0, _pending.Count - FftSize);
+                _buffered = 0;
             }
         }
     }
@@ -167,13 +180,11 @@ public sealed class LoopbackSpectrumSource : ISpectrumSource
     private void ComputeFrame()
     {
         // Bloco mais recente, com janela de Hann (cálculo puro, testado).
-        var start = _pending.Count - FftSize;
         for (var index = 0; index < FftSize; index++)
         {
-            _mono[index] = _pending[start + index];
+            _mono[index] *= _window[index];
         }
 
-        SpectrumAnalysis.Hann(_mono, _mono);
         SpectrumAnalysis.MagnitudeBands(_complex, _mono, FftBits, _bands, _frameBands, _bandCount);
 
         // Suavização leve para o quadro não piscar entre blocos.
@@ -191,7 +202,7 @@ public sealed class LoopbackSpectrumSource : ISpectrumSource
     {
         lock (_sync)
         {
-            if (!_running)
+            if (!_running || sender != _capture)
             {
                 return;
             }
@@ -211,11 +222,23 @@ public sealed class LoopbackSpectrumSource : ISpectrumSource
             return;
         }
 
-        _capture.DataAvailable -= OnDataAvailable;
-        _capture.RecordingStopped -= OnRecordingStopped;
+        var capture = _capture;
+        capture.DataAvailable -= OnDataAvailable;
+        capture.RecordingStopped -= OnRecordingStopped;
+        _capture = null;
+        _running = false;
+        _buffered = 0;
+        Array.Clear(_smooth);
+        Array.Clear(_latest);
+        // Dispose aguarda a thread do WASAPI. Nunca espere por ela no compositor ou sob _sync.
+        _ = Task.Run(() => ReleaseCapture(capture));
+    }
+
+    private static void ReleaseCapture(WasapiLoopbackCapture capture)
+    {
         try
         {
-            _capture.StopRecording();
+            capture.StopRecording();
         }
         catch (Exception)
         {
@@ -224,15 +247,11 @@ public sealed class LoopbackSpectrumSource : ISpectrumSource
 
         try
         {
-            _capture.Dispose();
+            capture.Dispose();
         }
         catch (Exception)
         {
         }
 
-        _capture = null;
-        _pending.Clear();
-        Array.Clear(_smooth);
-        Array.Clear(_latest);
     }
 }

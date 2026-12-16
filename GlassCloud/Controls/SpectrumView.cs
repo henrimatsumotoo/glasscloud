@@ -110,7 +110,8 @@ public sealed class SpectrumView : FrameworkElement
     private void UpdateClock()
     {
         var source = SpectrumSource;
-        if (IsLoaded && IsVisible && source is not null && source.IsActive)
+        if (IsLoaded && IsVisible && source is not null &&
+            (source.IsActive || !_smoother.IsSilent(_levels.AsSpan(0, BarCount))))
         {
             if (!_attached)
             {
@@ -158,7 +159,18 @@ public sealed class SpectrumView : FrameworkElement
         {
             source.GetBands(levels);
             _smoother.Apply(levels, seconds);
-            InvalidateVisual();
+            // Não redesenhe quando a mudança de altura é menor que um décimo de pixel.
+            var half = Math.Max(1, ActualHeight / 2 - 3);
+            var floor = SpectrumLayout.MinimumBarHeight / half;
+            var center = levels.Length / 2;
+            for (int i = center; i < levels.Length; i++)
+            {
+                var peak = SpectrumLayout.Peak(levels, levels.Length, i - center);
+                var drawn = _bars[i].Level;
+                if (Math.Abs(Math.Max(floor, peak) - Math.Max(floor, drawn)) * half < .1) continue;
+                InvalidateVisual();
+                break;
+            }
             return;
         }
 
