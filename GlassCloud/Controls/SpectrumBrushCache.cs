@@ -25,15 +25,7 @@ internal static class SpectrumBrushCache
 
         _width = width;
         _palette = palette;
-        var brush = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 0),
-            EndPoint = new Point(width, 0),
-            MappingMode = BrushMappingMode.Absolute,
-            GradientStops = palette.Stops
-        };
-        brush.Freeze();
-        _brush = brush;
-        return brush;
+        _brush = palette.ToBrush(width);
+        return _brush;
     }
 }

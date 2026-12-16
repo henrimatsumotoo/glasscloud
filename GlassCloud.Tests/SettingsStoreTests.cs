@@ -105,6 +105,90 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(-1, sanitized.CurrentIndex);
     }
 
+    [Fact]
+    public void Load_OldJsonWithoutSpectrumFields_UsesSpectrumDefaults()
+    {
+        // Exatamente o formato gravado antes do espectro existir.
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(FilePath, """
+            {
+              "Queue": [],
+              "CurrentIndex": -1,
+              "Volume": 55,
+              "ShowWidget": false,
+              "AmbientGlow": true,
+              "Repeat": "Off",
+              "Shuffle": false
+            }
+            """);
+
+        var loaded = SettingsStore.Load(FilePath);
+
+        Assert.Equal(55, loaded.Volume);
+        Assert.False(loaded.ShowWidget);
+        Assert.True(loaded.ShowSpectrum);
+        Assert.Equal(SpectrumSourceKind.Simulated, loaded.SpectrumSource);
+        Assert.Equal(64, loaded.SpectrumBarCount);
+        Assert.Equal(SpectrumColorMode.Preset, loaded.SpectrumColors);
+    }
+
+    [Fact]
+    public void SaveAndLoad_RoundTripsSpectrumSettings()
+    {
+        var settings = new AppSettings
+        {
+            ShowSpectrum = false,
+            SpectrumSource = SpectrumSourceKind.Loopback,
+            SpectrumBarCount = 88,
+            SpectrumColors = SpectrumColorMode.Cover
+        };
+
+        SettingsStore.Save(FilePath, settings);
+        var loaded = SettingsStore.Load(FilePath);
+
+        Assert.False(loaded.ShowSpectrum);
+        Assert.Equal(SpectrumSourceKind.Loopback, loaded.SpectrumSource);
+        Assert.Equal(88, loaded.SpectrumBarCount);
+        Assert.Equal(SpectrumColorMode.Cover, loaded.SpectrumColors);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(12)]
+    [InlineData(31)]
+    [InlineData(97)]
+    [InlineData(400)]
+    public void Sanitize_SpectrumBarCountOutsideRange_FallsBackToDefault(int bars)
+    {
+        var sanitized = SettingsStore.Sanitize(new AppSettings { SpectrumBarCount = bars });
+
+        Assert.Equal(AppSettings.DefaultSpectrumBars, sanitized.SpectrumBarCount);
+    }
+
+    [Theory]
+    [InlineData(32)]
+    [InlineData(64)]
+    [InlineData(96)]
+    public void Sanitize_SpectrumBarCountInRange_IsKept(int bars)
+    {
+        var sanitized = SettingsStore.Sanitize(new AppSettings { SpectrumBarCount = bars });
+
+        Assert.Equal(bars, sanitized.SpectrumBarCount);
+    }
+
+    [Fact]
+    public void Sanitize_UnknownSpectrumEnums_FallBackToDefaults()
+    {
+        var sanitized = SettingsStore.Sanitize(new AppSettings
+        {
+            SpectrumSource = (SpectrumSourceKind)7,
+            SpectrumColors = (SpectrumColorMode)9
+        });
+
+        Assert.Equal(SpectrumSourceKind.Simulated, sanitized.SpectrumSource);
+        Assert.Equal(SpectrumColorMode.Preset, sanitized.SpectrumColors);
+    }
+
     public void Dispose()
     {
         try

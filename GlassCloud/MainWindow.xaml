@@ -218,7 +218,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="60" />
+                                    <RowDefinition Height="60" x:Name="SpectrumRowDefinition" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0">
@@ -333,11 +333,49 @@
                                         Click="CloseSettingsButton_Click" />
                             </Grid>
                             <CheckBox x:Name="ShowWidgetCheck" Content="Mostrar widget do SoundCloud"
-                                      IsChecked="True" Foreground="{StaticResource TextBrush}" Margin="0,0,0,15" />
-                            <CheckBox x:Name="AmbientGlowCheck" Content="Brilho ambiente com a capa"
-                                      IsChecked="True" Foreground="{StaticResource TextBrush}" />
+                                      IsChecked="True" Foreground="{StaticResource TextBrush}" Margin="0,0,0,15" />                            <CheckBox x:Name="AmbientGlowCheck" Content="Brilho ambiente com a capa"
+                                      IsChecked="True" Foreground="{StaticResource TextBrush}" Margin="0,0,0,16" />
+
+                            <CheckBox x:Name="ShowSpectrumCheck" Content="Mostrar espectro"
+                                      IsChecked="True" Foreground="{StaticResource TextBrush}" Margin="0,0,0,12" />
+
+                            <TextBlock Text="Fonte" FontSize="12" Foreground="{StaticResource MutedTextBrush}"
+                                       Margin="0,0,0,7" />
+                            <WrapPanel>
+                                <RadioButton x:Name="SimulatedSourceRadio" Style="{StaticResource ChipToggle}"
+                                             GroupName="SpectrumSource" Content="Simulada" IsChecked="True" />
+                                <RadioButton x:Name="LoopbackSourceRadio" Style="{StaticResource ChipToggle}"
+                                             GroupName="SpectrumSource" Content="Real (loopback)" />
+                            </WrapPanel>
+                            <TextBlock x:Name="SpectrumSourceNote" TextWrapping="Wrap" FontSize="10"
+                                       Foreground="{StaticResource MutedTextBrush}" LineHeight="14"
+                                       Margin="0,8,0,14" />
+                            <TextBlock x:Name="SpectrumWarningText" TextWrapping="Wrap" FontSize="10"
+                                       Foreground="#F0C88A" LineHeight="14" Margin="0,0,0,14"
+                                       Text="Analisa o áudio de saída do sistema, inclusive de outros aplicativos. Nenhum áudio é gravado."
+                                       Visibility="Collapsed" />
+
+                            <Grid Margin="0,0,0,16">
+                                <TextBlock Text="Número de barras" FontSize="12" Foreground="{StaticResource MutedTextBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock x:Name="SpectrumBarCountText" FontSize="12" HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" Foreground="{StaticResource TextBrush}" />
+                            </Grid>
+                            <Slider x:Name="SpectrumBarCountSlider" Style="{StaticResource ModernSlider}"
+                                    Minimum="32" Maximum="96" SmallChange="1" LargeChange="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" Value="64" Margin="0,-6,0,14" />
+
+                            <TextBlock Text="Cores" FontSize="12" Foreground="{StaticResource MutedTextBrush}"
+                                       Margin="0,0,0,7" />
+                            <WrapPanel Margin="0,0,0,14">
+                                <RadioButton x:Name="PresetColorsRadio" Style="{StaticResource ChipToggle}"
+                                             GroupName="SpectrumColors" Content="Preset da imagem" IsChecked="True" />
+                                <RadioButton x:Name="CoverColorsRadio" Style="{StaticResource ChipToggle}"
+                                             GroupName="SpectrumColors" Content="Cor da capa" />
+                            </WrapPanel>
+
                             <TextBlock Text="As opções serão salvas neste dispositivo." FontSize="11"
-                                       Foreground="{StaticResource MutedTextBrush}" Margin="0,18,0,0" />
+                                       Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" />
                         </StackPanel>
                     </Border>
                 </Grid>

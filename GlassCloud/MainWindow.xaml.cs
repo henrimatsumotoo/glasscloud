@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     private NowPlayingState? _nowPlaying;
     private NowPlayingState? _nowPlayingHold;
     private readonly SimulatedSpectrumSource _spectrumSource = new();
+    private SpectrumPalette? _coverPalette;
     private DateTimeOffset _loadingSince;
     private readonly DispatcherTimer _loadingTimer = new() { Interval = TimeSpan.FromMilliseconds(550) };
 
@@ -97,6 +98,14 @@ public partial class MainWindow : Window
         _settings = new AppSettings();
         ShowWidgetCheck.Click += ShowWidgetCheck_Click;
         AmbientGlowCheck.Click += AmbientGlowCheck_Click;
+        ShowSpectrumCheck.Click += ShowSpectrumCheck_Click;
+        SpectrumBarCountSlider.ValueChanged += SpectrumBarCountSlider_ValueChanged;
+
+        // Ligados aqui, e não no XAML: durante o parse o resto da árvore ainda não existe.
+        SimulatedSourceRadio.Checked += SpectrumSourceRadio_Checked;
+        LoopbackSourceRadio.Checked += SpectrumSourceRadio_Checked;
+        PresetColorsRadio.Checked += SpectrumColorsRadio_Checked;
+        CoverColorsRadio.Checked += SpectrumColorsRadio_Checked;
 
         ApplyRepeatVisual();
         ApplyShuffleVisual();
@@ -999,6 +1008,83 @@ public partial class MainWindow : Window
         ScheduleSettingsSave();
     }
 
+    private void ShowSpectrumCheck_Click(object sender, RoutedEventArgs e)
+    {
+        ApplySpectrumVisibility();
+        ScheduleSettingsSave();
+    }
+
+    private void SpectrumBarCountSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (Spectrum is null || SpectrumBarCountText is null)
+        {
+            return;
+        }
+
+        Spectrum.BarCount = (int)Math.Round(e.NewValue);
+        SpectrumBarCountText.Text = Spectrum.BarCount.ToString();
+        ScheduleSettingsSave();
+    }
+
+    private void SpectrumSourceRadio_Checked(object sender, RoutedEventArgs e)
+    {
+        if (SpectrumSourceNote is null)
+        {
+            return;
+        }
+
+        ApplySpectrumSource();
+        ScheduleSettingsSave();
+    }
+
+    private void SpectrumColorsRadio_Checked(object sender, RoutedEventArgs e)
+    {
+        if (Spectrum is null)
+        {
+            return;
+        }
+
+        ApplySpectrumPalette();
+        ScheduleSettingsSave();
+    }
+
+    /// <summary>
+    /// Ligar a fonte real é a única ação que muda de dispositivo de captura, então o aviso
+    /// aparece junto com a escolha — não depois.
+    /// </summary>
+    private void ApplySpectrumSource()
+    {
+        var loopback = LoopbackSourceRadio?.IsChecked == true;
+        SpectrumWarningText.Visibility = loopback ? Visibility.Visible : Visibility.Collapsed;
+        SpectrumSourceNote.Text = loopback
+            ? "Analisa a saída do sistema em tempo real. Só as magnitudes ficam em memória."
+            : SimulatedSpectrumSource.Label;
+    }
+
+    private void ApplySpectrumVisibility()
+    {
+        var visible = ShowSpectrumCheck.IsChecked == true;
+        Spectrum.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        SpectrumRowDefinition.Height = visible ? new GridLength(60) : new GridLength(0);
+        Spectrum.SpectrumSource = visible ? _spectrumSource : null;
+        Spectrum.Wake();
+    }
+
+    /// <summary>
+    /// Preset da imagem ou os tons da capa atual. A cor da capa sai da imagem já decodificada;
+    /// se ainda não houver uma, o preset segura a cena.
+    /// </summary>
+    private void ApplySpectrumPalette()
+    {
+        if (Spectrum is null || CoverColorsRadio is null)
+        {
+            return;
+        }
+
+        var useCover = CoverColorsRadio.IsChecked == true;
+        Spectrum.Palette = useCover && _coverPalette is not null ? _coverPalette : SpectrumPalette.Glass;
+    }
+
     private void ApplyShowWidget() =>
         WidgetArea.Visibility = ShowWidgetCheck.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
 
@@ -1018,6 +1104,10 @@ public partial class MainWindow : Window
             _settings.AmbientGlow = saved.AmbientGlow;
             _settings.Repeat = saved.Repeat;
             _settings.Shuffle = saved.Shuffle;
+            _settings.ShowSpectrum = saved.ShowSpectrum;
+            _settings.SpectrumSource = saved.SpectrumSource;
+            _settings.SpectrumBarCount = saved.SpectrumBarCount;
+            _settings.SpectrumColors = saved.SpectrumColors;
 
             foreach (var track in saved.Queue)
             {
@@ -1035,6 +1125,18 @@ public partial class MainWindow : Window
             AmbientGlowCheck.IsChecked = saved.AmbientGlow;
             ApplyShowWidget();
             ApplyAmbientGlow();
+
+            ShowSpectrumCheck.IsChecked = saved.ShowSpectrum;
+            SpectrumBarCountSlider.Value = saved.SpectrumBarCount;
+            Spectrum.BarCount = saved.SpectrumBarCount;
+            SpectrumBarCountText.Text = saved.SpectrumBarCount.ToString();
+            SimulatedSourceRadio.IsChecked = saved.SpectrumSource == SpectrumSourceKind.Simulated;
+            LoopbackSourceRadio.IsChecked = saved.SpectrumSource == SpectrumSourceKind.Loopback;
+            PresetColorsRadio.IsChecked = saved.SpectrumColors == SpectrumColorMode.Preset;
+            CoverColorsRadio.IsChecked = saved.SpectrumColors == SpectrumColorMode.Cover;
+            ApplySpectrumSource();
+            ApplySpectrumVisibility();
+            ApplySpectrumPalette();
             RefreshSpectrum();
 
             if (_queue.Items.Count > 0)
@@ -1061,7 +1163,7 @@ public partial class MainWindow : Window
 
     private void ScheduleSettingsSave()
     {
-        if (_restoringSettings)
+        if (_restoringSettings || _settingsTimer is null)
         {
             return;
         }
@@ -1081,6 +1183,14 @@ public partial class MainWindow : Window
             _settings.AmbientGlow = AmbientGlowCheck.IsChecked == true;
             _settings.Repeat = _queue.Repeat;
             _settings.Shuffle = _queue.Shuffle;
+            _settings.ShowSpectrum = ShowSpectrumCheck.IsChecked == true;
+            _settings.SpectrumSource = LoopbackSourceRadio.IsChecked == true
+                ? SpectrumSourceKind.Loopback
+                : SpectrumSourceKind.Simulated;
+            _settings.SpectrumBarCount = Spectrum.BarCount;
+            _settings.SpectrumColors = CoverColorsRadio.IsChecked == true
+                ? SpectrumColorMode.Cover
+                : SpectrumColorMode.Preset;
             SettingsStore.Save(SettingsStore.DefaultPath, _settings);
         }
         catch (Exception)

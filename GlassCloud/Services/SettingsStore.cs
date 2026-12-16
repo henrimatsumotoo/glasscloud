@@ -84,6 +84,21 @@ public static class SettingsStore
             settings.Repeat = RepeatMode.Off;
         }
 
+        if (!Enum.IsDefined(settings.SpectrumSource))
+        {
+            settings.SpectrumSource = SpectrumSourceKind.Simulated;
+        }
+
+        if (!Enum.IsDefined(settings.SpectrumColors))
+        {
+            settings.SpectrumColors = SpectrumColorMode.Preset;
+        }
+
+        // Um 0 (ou qualquer lixo) vira o padrão; o resto cabe na faixa que a view desenha.
+        settings.SpectrumBarCount = settings.SpectrumBarCount is >= SpectrumSmoother.MinBars and <= SpectrumSmoother.MaxBars
+            ? settings.SpectrumBarCount
+            : AppSettings.DefaultSpectrumBars;
+
         return settings;
     }
 }

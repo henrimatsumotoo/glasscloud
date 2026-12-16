@@ -27,10 +27,6 @@ public sealed class SpectrumView : FrameworkElement
         nameof(Palette), typeof(SpectrumPalette), typeof(SpectrumView),
         new FrameworkPropertyMetadata(SpectrumPalette.Glass, FrameworkPropertyMetadataOptions.AffectsRender, OnPaletteChanged));
 
-    public static readonly DependencyProperty IsActiveProperty = DependencyProperty.Register(
-        nameof(IsActive), typeof(bool), typeof(SpectrumView),
-        new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender, OnActiveChanged));
-
     private readonly float[] _levels = new float[SpectrumSmoother.MaxBars];
     private readonly SpectrumSmoother _smoother = new();
     private long _lastTick;
@@ -59,13 +55,6 @@ public sealed class SpectrumView : FrameworkElement
     {
         get => (SpectrumPalette)GetValue(PaletteProperty);
         set => SetValue(PaletteProperty, value);
-    }
-
-    /// <summary>Desligado pelo Settings: sem quadro nenhum, só o desenho parado.</summary>
-    public bool IsActive
-    {
-        get => (bool)GetValue(IsActiveProperty);
-        set => SetValue(IsActiveProperty, value);
     }
 
     /// <summary>Verdadeiro enquanto o relógio de quadros está inscrito no render.</summary>
@@ -116,13 +105,13 @@ public sealed class SpectrumView : FrameworkElement
     }
 
     /// <summary>
-    /// Inscrito só quando há motivo para animar: view ligada, carregada, visível e com fonte ativa.
+    /// Inscrito só quando há motivo para animar: fonte presente e ativa, view carregada e visível.
     /// Minimizar a janela fecha a torneira sem mexer no desenho; tocar de novo chama <see cref="Wake"/>.
     /// </summary>
     private void UpdateClock()
     {
         var source = SpectrumSource;
-        if (IsActive && IsLoaded && IsVisible && (source is null || source.IsActive))
+        if (IsLoaded && IsVisible && source is not null && source.IsActive)
         {
             if (!_attached)
             {
@@ -199,13 +188,6 @@ public sealed class SpectrumView : FrameworkElement
         var view = (SpectrumView)d;
         view._smoother.Reset();
         Array.Clear(view._levels);
-        view.UpdateClock();
-        view.InvalidateVisual();
-    }
-
-    private static void OnActiveChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-    {
-        var view = (SpectrumView)d;
         view.UpdateClock();
         view.InvalidateVisual();
     }

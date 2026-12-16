@@ -1,11 +1,13 @@
 using System;
+using System.Windows;
 using System.Windows.Media;
 
 namespace GlassCloud.Services;
 
 /// <summary>
-/// Paleta do espectro. As cores ficam num único lugar: o preset da referência e as
-/// paletas derivadas da capa passam todas por aqui.
+/// Paleta do espectro: a única lista de cores do projeto. O preset da referência e as paletas
+/// derivadas da capa são calculadas aqui; o gradiente congelado sai de <see cref="ToBrush"/>.
+/// Cálculo puro (sem WPF além de <see cref="Color"/> e do brush), então dá para testar.
 /// </summary>
 public sealed class SpectrumPalette
 {
@@ -27,68 +29,100 @@ public sealed class SpectrumPalette
         Color.FromRgb(0xB8, 0xA5, 0xFF),
         Color.FromRgb(0x9A, 0x8B, 0xE0),
         Color.FromRgb(0x7C, 0x6F, 0xC4),
-        Color.FromRgb(0x9A, 0x8B, 0xE0),
         Color.FromRgb(0xB8, 0xA5, 0xFF)
     });
 
-    public SpectrumPalette(string name, IReadOnlyList<Color> colors) : this(name, Freeze(colors))
-    {
-    }
+    private readonly Color[] _colors;
 
-    private SpectrumPalette(string name, (Color[] colors, GradientStopCollection stops) stops)
+    public SpectrumPalette(string name, IReadOnlyList<Color> colors)
     {
+        if (colors.Count == 0)
+        {
+            throw new ArgumentException("Uma paleta precisa de ao menos uma cor.", nameof(colors));
+        }
+
         Name = name;
-        Colors = stops.colors;
-        Stops = stops.stops;
+        _colors = new Color[colors.Count];
+        for (var index = 0; index < colors.Count; index++)
+        {
+            _colors[index] = colors[index];
+        }
     }
 
     public string Name { get; }
 
-    public Color[] Colors { get; }
+    public IReadOnlyList<Color> Colors => _colors;
 
-    /// <summary>Stops do gradiente, já com as posições e congelados.</summary>
-    public GradientStopCollection Stops { get; }
+    public bool IsEquivalentTo(SpectrumPalette other)
+    {
+        if (_colors.Length != other._colors.Length)
+        {
+            return false;
+        }
 
-    public bool IsEquivalentTo(SpectrumPalette other) =>
-        Colors.Length == other.Colors.Length && Array.TrueForAll(Colors, color => other.Colors.Contains(color));
+        for (var index = 0; index < _colors.Length; index++)
+        {
+            if (_colors[index] != other._colors[index])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>
-    /// Monta um gradiente de 3 a 4 tons a partir da cor dominante: a cor, seu análogo
-    /// mais frio, um complemento e a cor de novo nas pontas.
+    /// Gradiente horizontal em coordenadas absolutas (do controle inteiro), congelado.
+    /// É o mesmo brush para todas as barras: por isso a cor "atravessa" o espectro em vez de
+    /// cada barra ter o seu tom.
+    /// </summary>
+    public LinearGradientBrush ToBrush(double width)
+    {
+        var span = width > 0 ? width : 1;
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(span, 0),
+            MappingMode = BrushMappingMode.Absolute
+        };
+
+        for (var index = 0; index < _colors.Length; index++)
+        {
+            var offset = _colors.Length == 1 ? 0 : index / (double)(_colors.Length - 1);
+            brush.GradientStops.Add(new GradientStop(_colors[index], offset));
+        }
+
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>
+    /// Monta um gradiente de 3 a 4 tons a partir da cor dominante: a cor, um análogo mais frio,
+    /// um complemento e a cor de novo nas pontas. Cores muito dessaturadas (cinza) caem
+    /// para a paleta neutra em vez de virar uma barra sem graça.
     /// </summary>
     public static SpectrumPalette FromDominant(Color dominant)
     {
         var hsv = ToHsv(dominant);
-
-        // Mantém saturação e brilho legíveis sobre o vidro escuro.
-        var saturation = Math.Clamp(hsv.s, 0.45, 0.85);
-        var value = Math.Clamp(hsv.v, 0.62, 1.0);
-        var baseColor = FromHsv(hsv.h, saturation, value);
-        var cool = FromHsv((hsv.h + 40) % 360, saturation * 0.9, value * 0.92);
-        var complement = FromHsv((hsv.h + 168) % 360, saturation, value);
-        return new SpectrumPalette("Capa", new[] { baseColor, cool, complement, cool, baseColor });
-    }
-
-    private static (Color[] colors, GradientStopCollection stops) Freeze(IReadOnlyList<Color> colors)
-    {
-        var copy = new Color[colors.Count];
-        var stops = new GradientStopCollection();
-        for (var index = 0; index < colors.Count; index++)
+        if (hsv.Saturation < 0.12 || hsv.Value < 0.08)
         {
-            copy[index] = colors[index];
-            var brush = new SolidColorBrush(colors[index]);
-            brush.Freeze();
-            var offset = colors.Count == 1 ? 0 : index / (double)(colors.Count - 1);
-            stops.Add(new GradientStop(colors[index], offset));
+            return Neutral;
         }
 
-        stops.Freeze();
-        return (copy, stops);
+        // Mantém saturação e brilho legíveis sobre o vidro escuro.
+        var saturation = Math.Clamp(hsv.Saturation, 0.5, 0.9);
+        var value = Math.Clamp(hsv.Value, 0.65, 1.0);
+        var baseColor = FromHsv(hsv.Hue, saturation, value);
+        var cool = FromHsv((hsv.Hue + 38) % 360, saturation * 0.92, value * 0.93);
+        var complement = FromHsv((hsv.Hue + 168) % 360, saturation * 0.95, value);
+        return new SpectrumPalette("Capa", new[] { baseColor, cool, complement, cool, baseColor });
     }
 
     public static Color FromHsv(double hue, double saturation, double value)
     {
         hue = ((hue % 360) + 360) % 360;
+        saturation = Math.Clamp(saturation, 0, 1);
+        value = Math.Clamp(value, 0, 1);
         var chroma = value * saturation;
         var segment = hue / 60;
         var x = chroma * (1 - Math.Abs(segment % 2 - 1));
@@ -106,33 +140,34 @@ public sealed class SpectrumPalette
         return Color.FromRgb(ToByte(r + m), ToByte(g + m), ToByte(b + m));
     }
 
-    private static byte ToByte(double channel) => (byte)Math.Round(Math.Clamp(channel, 0, 1) * 255);
-
-    private static readonly Color White = Color.FromRgb(255, 255, 255);
-
-    private static (double h, double s, double v) ToHsv(Color color)
+    public static (double Hue, double Saturation, double Value) ToHsv(Color color)
     {
-        var max = Math.Max(color.R, Math.Max(color.G, color.B)) / 255.0;
-        var min = Math.Min(color.R, Math.Min(color.G, color.B)) / 255.0;
+        var r = color.R / 255.0;
+        var g = color.G / 255.0;
+        var b = color.B / 255.0;
+        var max = Math.Max(r, Math.Max(g, b));
+        var min = Math.Min(r, Math.Min(g, b));
         var delta = max - min;
         double hue = 0;
         if (delta > 0)
         {
-            if (max == color.R / 255.0)
+            if (max == r)
             {
-                hue = 60 * (((color.G - color.B) / 255.0) / delta % 6);
+                hue = 60 * ((g - b) / delta % 6);
             }
-            else if (max == color.G / 255.0)
+            else if (max == g)
             {
-                hue = 60 * ((color.B - color.R) / 255.0 / delta + 2);
+                hue = 60 * ((b - r) / delta + 2);
             }
             else
             {
-                hue = 60 * ((color.R - color.G) / 255.0 / delta + 4);
+                hue = 60 * ((r - g) / delta + 4);
             }
         }
 
         var saturation = max <= 0 ? 0 : delta / max;
         return (((hue % 360) + 360) % 360, saturation, max);
     }
+
+    private static byte ToByte(double channel) => (byte)Math.Round(Math.Clamp(channel, 0, 1) * 255);
 }

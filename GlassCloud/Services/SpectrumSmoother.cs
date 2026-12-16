@@ -30,6 +30,8 @@ public sealed class SpectrumSmoother
     public static float Smooth(double current, double target, double seconds,
         double attackPerSecond = DefaultAttackPerSecond, double decayPerSecond = DefaultDecayPerSecond)
     {
+        current = double.IsNaN(current) ? 0 : Math.Clamp(current, 0, 1);
+        target = double.IsNaN(target) ? 0 : Math.Clamp(target, 0, 1);
         var rate = target > current ? attackPerSecond : decayPerSecond;
         var blend = 1 - Math.Exp(-rate * Math.Max(0, seconds));
         var next = current + (target - current) * blend;

@@ -36,8 +36,10 @@ public static class SpectrumLayout
         }
 
         var barWidth = Math.Min(BarWidth, pitch * 0.5);
-        var total = count * pitch;
-        var start = (width - total) / 2;
+
+        // Centra pelo que é realmente pintado (a última barra não ocupa o espaço do gap).
+        var painted = (count - 1) * pitch + barWidth;
+        var start = (width - painted) / 2;
         var result = new SpectrumBar[count];
         for (var index = 0; index < count; index++)
         {
