@@ -482,3 +482,15 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Distribuição do GlassCloud
+!/Release/
+/Release/*
+!/Release/GlassCloud.exe
+settings.json
+*.WebView2/
+
+# Intermediários do estudo de movimento
+/Motion/beats.png
+/Motion/score.mp3
+/Motion/score.wav

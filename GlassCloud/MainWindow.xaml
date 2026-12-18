@@ -41,17 +41,17 @@
                             <Button x:Name="CloseButton" Width="28" Height="28" Padding="0" Margin="0,0,3,0"
                                     Background="Transparent" BorderThickness="0" Click="CloseButton_Click"
                                     WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Fechar">
-                                <Ellipse Width="12" Height="12" Fill="#FF6B63" />
+                                <Ellipse Width="12" Height="12" Fill="#FF6B63" Stroke="{StaticResource ControlRim}" />
                             </Button>
                             <Button x:Name="MinimizeButton" Width="28" Height="28" Padding="0" Margin="0,0,3,0"
                                     Background="Transparent" BorderThickness="0" Click="MinimizeButton_Click"
                                     WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Minimizar">
-                                <Ellipse Width="12" Height="12" Fill="#F5BE4F" />
+                                <Ellipse Width="12" Height="12" Fill="#F5BE4F" Stroke="{StaticResource ControlRim}" />
                             </Button>
                             <Button x:Name="MaximizeButton" Width="28" Height="28" Padding="0"
                                     Background="Transparent" BorderThickness="0" Click="MaximizeButton_Click"
                                     WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Maximizar">
-                                <Ellipse Width="12" Height="12" Fill="#59C959" />
+                                <Ellipse Width="12" Height="12" Fill="#59C959" Stroke="{StaticResource ControlRim}" />
                             </Button>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -121,7 +121,7 @@
                                                    Margin="17,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                                     </Grid>
                                     <Button Grid.Column="2" Style="{StaticResource IconButton}" Height="47" Width="47"
-                                            Background="#29FFFFFF" BorderBrush="#38FFFFFF" Content="&#xE710;" Click="AddLinkButton_Click" ToolTip="Adicionar à fila" />
+                                            Background="{StaticResource ActiveGlass}" Content="&#xE710;" Click="AddLinkButton_Click" ToolTip="Adicionar à fila" />
                                     <Button x:Name="LocalButton" Grid.Column="4" Style="{StaticResource IconButton}" Height="47" Width="47"
                                             Content="&#xE8E5;" Click="OpenLocal_Click" ToolTip="Adicionar músicas do computador (Ctrl+O)"
                                             AutomationProperties.Name="Adicionar músicas do computador" />
@@ -148,8 +148,8 @@
                                             </Grid.ColumnDefinitions>
                                             <Border Background="#76000000" Padding="3" CornerRadius="15">
                                                 <Grid x:Name="TabHost" ClipToBounds="True" SizeChanged="TabHost_SizeChanged">
-                                                    <Border x:Name="TabPill" HorizontalAlignment="Left" Background="#39FFFFFF"
-                                                            BorderBrush="#48FFFFFF" BorderThickness="1" CornerRadius="12" IsHitTestVisible="False">
+                                                    <Border x:Name="TabPill" HorizontalAlignment="Left" Background="{StaticResource ActiveGlass}"
+                                                            BorderBrush="{StaticResource ControlRim}" BorderThickness="1" CornerRadius="12" IsHitTestVisible="False">
                                                         <Border.RenderTransform><TranslateTransform x:Name="TabOffset" /></Border.RenderTransform>
                                                     </Border>
                                                     <UniformGrid Columns="2" Height="32">
@@ -199,7 +199,7 @@
                                                                             <Thumb.Template>
                                                                                 <ControlTemplate TargetType="Thumb">
                                                                                     <Grid Background="Transparent">
-                                                                                        <Border x:Name="Pill" Width="4" CornerRadius="3" Background="#55FFFFFF" Margin="0,2" />
+                                                                                        <Border x:Name="Pill" Width="4" CornerRadius="3" Background="{StaticResource ActiveGlass}" BorderBrush="{StaticResource ControlRim}" BorderThickness="1" Margin="0,2" />
                                                                                     </Grid>
                                                                                     <ControlTemplate.Triggers>
                                                                                         <Trigger Property="IsMouseOver" Value="True">
@@ -417,14 +417,38 @@
                                                    Foreground="{StaticResource MutedTextBrush}" />
                                     </Grid>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                        <Button x:Name="ShuffleButton" Style="{StaticResource IconButton}" Margin="0,0,27,0" Width="32" Height="32"
-                                                FontSize="17" BorderThickness="0" Content="&#xE8B1;" Background="Transparent"
+                                        <StackPanel.Resources>
+                                            <Style TargetType="Button">
+                                                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                                                <Setter Property="Foreground" Value="White" />
+                                                <Setter Property="Cursor" Value="Hand" />
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Grid Background="Transparent">
+                                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Grid>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsPressed" Value="True">
+                                                        <Setter Property="Opacity" Value=".65" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter Property="Opacity" Value=".4" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Resources>
+                                        <Button x:Name="ShuffleButton" Margin="0,0,27,0" Width="32" Height="32"
+                                                FontSize="17" Content="&#xE8B1;"
                                                 Click="ShuffleButton_Click" ToolTip="Ordem aleatória" />
-                                        <Button x:Name="PreviousButton" Style="{StaticResource PopButton}" Width="52" Height="52"
+                                        <Button x:Name="PreviousButton" Width="52" Height="52"
                                                 ToolTip="Anterior (Ctrl+←)" AutomationProperties.Name="Faixa anterior" Click="PreviousButton_Click">
                                             <Path Fill="White" Data="M0,0 H2 V20 H0 Z M2,10 L13,0 V20 Z M13,10 L24,0 V20 Z"/>
                                         </Button>
-                                        <Button x:Name="PlayButton" Style="{StaticResource PopButton}" Width="58" Height="58"
+                                        <Button x:Name="PlayButton" Width="58" Height="58"
                                                 Margin="36,0" ToolTip="Reproduzir ou pausar (Espaço)" Click="PlayButton_Click"
                                                 AutomationProperties.Name="Reproduzir ou pausar">
                                             <Grid>
@@ -433,19 +457,19 @@
                                                 <TextBlock x:Name="BusyGlyph" Text="&#xE895;" FontSize="23" FontFamily="{StaticResource IconFont}" Visibility="Collapsed"/>
                                             </Grid>
                                         </Button>
-                                        <Button x:Name="NextButton" Style="{StaticResource PopButton}" Width="52" Height="52"
+                                        <Button x:Name="NextButton" Width="52" Height="52"
                                                 ToolTip="Próxima (Ctrl+→)" AutomationProperties.Name="Próxima faixa" Click="NextButton_Click">
                                             <Path Fill="White" Data="M24,0 H22 V20 H24 Z M22,10 L11,0 V20 Z M11,10 L0,0 V20 Z"/>
                                         </Button>
-                                        <Button x:Name="RepeatButton" Style="{StaticResource IconButton}" Margin="27,0,0,0" Width="32" Height="32"
-                                                FontSize="17" BorderThickness="0" Content="&#xE8EE;" Background="Transparent"
+                                        <Button x:Name="RepeatButton" Margin="27,0,0,0" Width="32" Height="32"
+                                                FontSize="17" Content="&#xE8EE;"
                                                 Click="RepeatButton_Click" ToolTip="Repetir: desligado" />
                                     </StackPanel>
                                     <Grid Margin="10,14,10,0">
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                            <Button x:Name="MuteButton" Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="15" Background="Transparent" BorderThickness="0" Content="&#xE767;" Click="MuteButton_Click" ToolTip="Silenciar (M)" />
+                                            <Button x:Name="MuteButton" Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="15" Content="&#xE767;" Click="MuteButton_Click" ToolTip="Silenciar (M)" />
                                             <Slider x:Name="VolumeSlider" PreviewMouseWheel="VolumeSlider_PreviewMouseWheel" ToolTip="Use a roda do mouse para ajustar o volume" Style="{StaticResource ModernSlider}" Width="146"
-                                                    Minimum="0" Maximum="100" Value="70" />
+                                                    Minimum="0" Maximum="100" Value="70" Margin="8,0,0,0" />
                                             <TextBlock x:Name="VolumeText" VerticalAlignment="Center" Text="70" Width="27" Margin="7,0,0,0" FontSize="11"
                                                        Foreground="{StaticResource MutedTextBrush}" TextAlignment="Right" />
                                         </StackPanel>
@@ -475,7 +499,7 @@
                             <Grid Margin="0,0,0,18">
                                 <TextBlock Text="Configurações" FontSize="19" FontWeight="SemiBold" />
                                 <Button Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="12"
-                                        HorizontalAlignment="Right" Content="&#xE711;" Background="Transparent"
+                                        HorizontalAlignment="Right" Content="&#xE711;"
                                         Click="CloseSettingsButton_Click" />
                             </Grid>
                             <CheckBox x:Name="ShowWidgetCheck" Content="Mostrar widget do SoundCloud"
@@ -569,11 +593,16 @@
                         </StackPanel>
                     </Grid>
                     <StackPanel x:Name="PopTools" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,23,0">
-                        <Button Style="{StaticResource PopButton}" Content="{Binding Content, ElementName=PinButton}" Click="PinButton_Click" ToolTip="{Binding ToolTip, ElementName=PinButton}" />
-                        <Button Style="{StaticResource PopButton}" Content="&#xE916;" Click="SleepButton_Click" ToolTip="Temporizador" />
-                        <Button Style="{StaticResource PopButton}" Content="&#xE921;" Click="MinimizeButton_Click" ToolTip="Minimizar" />
-                        <Button Style="{StaticResource PopButton}" Content="&#xE740;" Click="CompactButton_Click" ToolTip="Biblioteca (Ctrl+M)" />
-                        <Button Style="{StaticResource PopButton}" Content="&#xE711;" Click="CloseButton_Click" ToolTip="Fechar" />
+                        <StackPanel.Resources>
+                            <Style TargetType="Button" BasedOn="{StaticResource PopButton}">
+                                <Setter Property="Margin" Value="4,0,0,0" />
+                            </Style>
+                        </StackPanel.Resources>
+                        <Button Content="{Binding Content, ElementName=PinButton}" Click="PinButton_Click" ToolTip="{Binding ToolTip, ElementName=PinButton}" />
+                        <Button Content="&#xE916;" Click="SleepButton_Click" ToolTip="Temporizador" />
+                        <Button Content="&#xE921;" Click="MinimizeButton_Click" ToolTip="Minimizar" />
+                        <Button Content="&#xE740;" Click="CompactButton_Click" ToolTip="Biblioteca (Ctrl+M)" />
+                        <Button Content="&#xE711;" Click="CloseButton_Click" ToolTip="Fechar" />
                     </StackPanel>
                     <TextBlock Text="{Binding Text, ElementName=SleepRemaining}" Visibility="{Binding Visibility, ElementName=SleepRemaining}"
                                Foreground="#AAAAAA" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="165,18,0,0" />
@@ -585,11 +614,11 @@
 
                         <Grid x:Name="RailInk" RenderTransformOrigin=".5,.5" IsHitTestVisible="False">
                             <Grid.RenderTransform><ScaleTransform x:Name="RailScale" /></Grid.RenderTransform>
-                            <Border x:Name="RailTrack" Background="#292929" Height="6" CornerRadius="3"/>
-                            <Border x:Name="RailFill" Background="White" Height="6" CornerRadius="3">
+                            <Border x:Name="RailTrack" Background="{StaticResource RailGlass}" Height="6" CornerRadius="5"/>
+                            <Border x:Name="RailFill" Background="{StaticResource RailLight}" Height="6" CornerRadius="5">
                                 <Border.Clip><RectangleGeometry x:Name="RailClip" /></Border.Clip>
                             </Border>
-                            <Ellipse x:Name="RailThumb" Width="12" Height="12" Fill="White" HorizontalAlignment="Left" Margin="-6,0,0,0">
+                            <Ellipse x:Name="RailThumb" Width="12" Height="12" Fill="{StaticResource RailLight}" Stroke="White" HorizontalAlignment="Left" Margin="-6,0,0,0">
                                 <Ellipse.RenderTransform><TranslateTransform x:Name="RailPosition"/></Ellipse.RenderTransform>
                             </Ellipse>
                         </Grid>
@@ -605,7 +634,7 @@
                             <Button Style="{StaticResource PopButton}" Width="52" Height="52" Click="PreviousButton_Click" ToolTip="Anterior">
                                 <Path Fill="White" Data="M0,0 H2 V20 H0 Z M2,10 L13,0 V20 Z M13,10 L24,0 V20 Z"/>
                             </Button>
-                            <Button x:Name="PopPlay" Style="{StaticResource PopButton}" Width="52" Height="52" Margin="43,0"
+                            <Button x:Name="PopPlay" Style="{StaticResource PopButton}" Width="52" Height="52" Margin="43,0" Background="{StaticResource ActiveGlass}"
                                     Click="PlayButton_Click" ToolTip="Reproduzir ou pausar (Espaço)">
                                 <Path x:Name="PopGlyph" Width="23" Height="26" Fill="White" Stretch="Fill" />
                             </Button>
@@ -627,7 +656,7 @@
                         </Border.Background>
                     </Border>
                     <Button Style="{StaticResource PopButton}" Width="170" Height="48" Margin="7,0,0,0" Click="IslandButton_Click"
-                            ToolTip="Expandir (Ctrl+I)">
+                            Background="Transparent" BorderThickness="0" ToolTip="Expandir (Ctrl+I)">
                         <TextBlock Width="156" FontFamily="{StaticResource BodyFont}" FontSize="14"
                                    Text="{Binding Text, ElementName=CurrentTitleText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                     </Button>

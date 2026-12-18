@@ -46,7 +46,7 @@
                     <TextBlock Text="Artista" FontWeight="SemiBold" FontSize="13" />
                     <TextBox x:Name="Artist" Style="{StaticResource LinkTextBox}" Height="44" Margin="0,7,0,10" />
                     <Button x:Name="ClearCover" Content="Remover capa" Style="{StaticResource GlassButton}"
-                            Background="Transparent" BorderThickness="0" Foreground="{StaticResource MutedTextBrush}"
+                            Foreground="{StaticResource MutedTextBrush}"
                             HorizontalAlignment="Left" Padding="0,8" Click="RemoveCover" />
                 </StackPanel>
             </Grid>
@@ -55,7 +55,7 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="Cancelar" IsCancel="True" Style="{StaticResource GlassButton}" Padding="20,11" />
                 <Button x:Name="Confirm" IsDefault="True" Click="Save" Style="{StaticResource GlassButton}"
-                        Margin="10,0,0,0" FontWeight="SemiBold" Background="#46464D" Padding="22,11" />
+                        Margin="10,0,0,0" FontWeight="SemiBold" Background="{StaticResource ActiveGlass}" Padding="22,11" />
             </StackPanel>
         </StackPanel>
     </Border>

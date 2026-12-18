@@ -2,7 +2,7 @@
   "dependencies": {
     "@ffmpeg-installer/win32-x64": "^4.1.0",
     "@fontsource-variable/geist": "^5.3.1",
-    "geist": "^1.10.0"
+    "three": "^0.180.0"
   },
   "devDependencies": {
     "playwright": "^1.62.1"

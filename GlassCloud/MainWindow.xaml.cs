@@ -1143,9 +1143,6 @@ public partial class MainWindow : Window
     private void ApplyShuffleVisual()
     {
         ShuffleButton.Foreground = (Brush)FindResource(_queue.Shuffle ? "AccentBrush" : "MutedTextBrush");
-        ShuffleButton.Background = _queue.Shuffle
-            ? new SolidColorBrush(Color.FromArgb(0x36, 255, 255, 255))
-            : Brushes.Transparent;
         ShuffleButton.ToolTip = _queue.Shuffle ? "Ordem aleatória: ligada" : "Ordem aleatória: desligada";
     }
 
@@ -1166,9 +1163,6 @@ public partial class MainWindow : Window
         var enabled = _queue.Repeat != RepeatMode.Off;
         RepeatButton.Content = _queue.Repeat == RepeatMode.One ? "\uE8ED" : "\uE8EE";
         RepeatButton.Foreground = (Brush)FindResource(enabled ? "AccentBrush" : "MutedTextBrush");
-        RepeatButton.Background = enabled
-            ? new SolidColorBrush(Color.FromArgb(0x36, 255, 255, 255))
-            : Brushes.Transparent;
         RepeatButton.ToolTip = _queue.Repeat switch
         {
             RepeatMode.Off => "Repetir: desligado",

@@ -8,7 +8,33 @@
         <SolidColorBrush x:Key="MutedTextBrush" Color="#ADADAF" />
         <SolidColorBrush x:Key="AccentBrush" Color="#FFFFFF" />
         <SolidColorBrush x:Key="AccentDarkBrush" Color="#696969" />
-        <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#2AFFFFFF" />
+        <LinearGradientBrush x:Key="ControlRim" StartPoint=".2,0" EndPoint=".8,1">
+            <GradientStop Color="#91FFFFFF" Offset="0" />
+            <GradientStop Color="#32FFFFFF" Offset=".28" />
+            <GradientStop Color="#13FFFFFF" Offset=".68" />
+            <GradientStop Color="#58FFFFFF" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="ControlGlass" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#2EFFFFFF" Offset="0" />
+            <GradientStop Color="#15FFFFFF" Offset=".38" />
+            <GradientStop Color="#0FFFFFFF" Offset=".8" />
+            <GradientStop Color="#1FFFFFFF" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="ActiveGlass" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#60FFFFFF" Offset="0" />
+            <GradientStop Color="#32FFFFFF" Offset=".65" />
+            <GradientStop Color="#42FFFFFF" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="RailGlass" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#64FFFFFF" Offset="0" />
+            <GradientStop Color="#28FFFFFF" Offset=".35" />
+            <GradientStop Color="#36FFFFFF" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="RailLight" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="White" Offset="0" />
+            <GradientStop Color="#C0FFFFFF" Offset=".75" />
+            <GradientStop Color="#EAFFFFFF" Offset="1" />
+        </LinearGradientBrush>
         <SolidColorBrush x:Key="GlassFill" Color="#12FFFFFF" />
         <SolidColorBrush x:Key="GlassStroke" Color="#21FFFFFF" />
         <SolidColorBrush x:Key="CoverFallback" Color="#222224" />
@@ -57,8 +83,8 @@
 
         <Style x:Key="GlassButton" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-            <Setter Property="Background" Value="#16FFFFFF" />
-            <Setter Property="BorderBrush" Value="#20FFFFFF" />
+            <Setter Property="Background" Value="{StaticResource ControlGlass}" />
+            <Setter Property="BorderBrush" Value="{StaticResource ControlRim}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="14,9" />
             <Setter Property="Cursor" Value="Hand" />
@@ -76,8 +102,8 @@
                         <ControlTemplate.Triggers>
 
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Border" Property="Background" Value="{StaticResource SurfaceHoverBrush}" />
-                                <Setter TargetName="Border" Property="BorderBrush" Value="#50FFFFFF" />
+                                <Setter TargetName="Border" Property="Background" Value="{StaticResource ActiveGlass}" />
+                                <Setter TargetName="Border" Property="BorderBrush" Value="#80FFFFFF" />
                             </Trigger>
 
                             <Trigger Property="IsPressed" Value="True">
@@ -105,7 +131,6 @@
             <Setter Property="Height" Value="34" />
             <Setter Property="FontSize" Value="16" />
             <Setter Property="Margin" Value="5,0,0,0" />
-            <Setter Property="Background" Value="#0FFFFFFF" />
             <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
         </Style>
 
@@ -114,15 +139,13 @@
             <Setter Property="Height" Value="26" />
             <Setter Property="Margin" Value="2,0,0,0" />
             <Setter Property="FontSize" Value="11" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
         </Style>
 
         <Style x:Key="LinkTextBox" TargetType="TextBox">
             <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-            <Setter Property="Background" Value="#50000000" />
-            <Setter Property="BorderBrush" Value="#25FFFFFF" />
+            <Setter Property="Background" Value="{StaticResource ControlGlass}" />
+            <Setter Property="BorderBrush" Value="{StaticResource ControlRim}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
             <Setter Property="SelectionBrush" Value="{StaticResource AccentDarkBrush}" />
@@ -140,7 +163,6 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Border" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-                                <Setter TargetName="Border" Property="Background" Value="#50000000" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -182,7 +204,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
-                        <Ellipse Fill="White" />
+                        <Ellipse Fill="{StaticResource RailLight}" Stroke="White" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -200,8 +222,8 @@
 
         <Style x:Key="ModernSlider" TargetType="Slider">
             <Setter Property="Height" Value="22" />
-            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
-            <Setter Property="Background" Value="#28FFFFFF" />
+            <Setter Property="Foreground" Value="{StaticResource RailLight}" />
+            <Setter Property="Background" Value="{StaticResource RailGlass}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
@@ -242,16 +264,15 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="Chip" CornerRadius="11" Padding="12,6" BorderThickness="1"
-                                Background="#16FFFFFF" BorderBrush="#20FFFFFF">
+                                Background="{StaticResource ControlGlass}" BorderBrush="{StaticResource ControlRim}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chip" Property="Background" Value="{StaticResource SurfaceHoverBrush}" />
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="#80FFFFFF" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Chip" Property="Background" Value="#1DFFFFFF" />
-                                <Setter TargetName="Chip" Property="BorderBrush" Value="#2AFFFFFF" />
+                                <Setter TargetName="Chip" Property="Background" Value="{StaticResource ActiveGlass}" />
                                 <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
                             </Trigger>
@@ -261,8 +282,6 @@
             </Setter>
         </Style>
         <Style x:Key="PopButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Width" Value="32" />
             <Setter Property="Height" Value="32" />
             <Setter Property="FontSize" Value="15" />
@@ -270,12 +289,14 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Face" Background="Transparent" CornerRadius="26">
+                        <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="30"
+                                BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Face" Property="Background" Value="#232323" />
+                                <Setter TargetName="Face" Property="Background" Value="{StaticResource ActiveGlass}" />
+                                <Setter TargetName="Face" Property="BorderBrush" Value="#80FFFFFF" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Face" Property="Opacity" Value=".65" />

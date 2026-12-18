@@ -2,11 +2,15 @@
 
 # GlassCloud
 
-**[Baixar GlassCloud.exe para Windows x64](https://github.com/henrimatsumotoo/glasscloud/raw/refs/heads/main/Release/GlassCloud.exe)** · 79,2 MB · [Ver demonstração](Motion/GlassCloud.mp4)
+**[Baixar GlassCloud.exe para Windows x64](https://github.com/henrimatsumotoo/glasscloud/raw/refs/heads/main/Release/GlassCloud.exe)** · 79,2 MB · [Assistir à demonstração](https://github.com/henrimatsumotoo/glasscloud/raw/refs/heads/main/Motion/Tilt/GlassCloud-Cristal-Fila.mp4)
 
 O .NET está incluído. Para o SoundCloud, use o Microsoft Edge WebView2 Runtime e uma conexão à internet.
 
 Player para Windows com uma fila compartilhada entre arquivos locais e faixas do SoundCloud.
+
+[![GlassCloud com a biblioteca e os controles de reprodução em camadas](Motion/Tilt/Capa-Cristal-Fila.jpg)](https://github.com/henrimatsumotoo/glasscloud/raw/refs/heads/main/Motion/Tilt/GlassCloud-Cristal-Fila.mp4)
+
+O vídeo mostra uma fila de demonstração. Na primeira abertura, a biblioteca começa vazia. As músicas, capas e preferências de cada pessoa ficam no próprio computador.
 
 O NAudio reproduz arquivos do computador. As faixas do SoundCloud tocam pelo widget oficial, sem baixar ou armazenar o áudio.
 
@@ -22,7 +26,7 @@ Os dados ficam em `%AppData%\GlassCloud\settings.json` e as capas em `%AppData%\
 
 ## Recursos
 
-- Janela sem borda com Acrylic do Windows 11 (e fundo sólido de fallback), cartões de vidro, botões de janela estilo semáforo e ícones Segoe Fluent.
+- Janela sem borda com Acrylic do Windows 11, fundo sólido alternativo, acabamento de vidro nas barras e botões, controles de janela estilo semáforo e ícones Segoe Fluent.
 - Colar link de faixa ou de playlist (`/sets/`): a playlist é expandida em faixas via `getSounds` do widget; links inválidos, de perfil ou de outro site recebem mensagem amigável.
 - Fila própria: adicionar, remover, mover para cima/baixo, limpar, embaralhar e repetir (desligado / tudo / uma).
 - Reprodução pelo widget oficial: play/pause, avanço/retrocesso (faixa anterior reinicia após 3 s), busca por clique ou teclado na barra de progresso, volume, avanço automático no evento `finish`.
@@ -53,14 +57,28 @@ Os dados ficam em `%AppData%\GlassCloud\settings.json` e as capas em `%AppData%\
 | M | Alternar o mudo fora dos campos de texto |
 | Roda do mouse sobre o volume | Ajustar em passos de 5 pontos |
 
-## Estudo de movimento
+## Demonstração e estudo de movimento
+
+[Cristal](Motion/Tilt/GlassCloud-Cristal-Fila.mp4) mostra a biblioteca, o espectro, o pop-out e a ilha em Full HD a 60 fps. A trilha usa um trecho de “apólices + gukesh [read desc]”, de elkay alternative. As três capturas em [assets](Motion/Tilt/assets) alimentam a animação e ficam fora do executável.
+
+Para gerar uma prévia no Windows x64, use Node.js 20 ou posterior, Edge, Python e NumPy. Execute na raiz do projeto.
+
+~~~powershell
+npm ci --prefix Motion
+.\Motion\Tilt\prepare.ps1
+node Motion/Tilt/render.cjs
+~~~
+
+Confira `artifacts/Cristal/sheet.jpg` e execute `node Motion/Tilt/render.cjs video` para renderizar uma nova cópia em `artifacts/Cristal/`. O preparo usa o áudio do MP4 publicado. Para usar o recorte original de 25,86 segundos, passe `-Musica caminho\apolicces.mp3` ao script de preparo.
+
+### Estudo interativo
 
 Abra [GlassCloud.html](Motion/GlassCloud.html) no navegador e clique para ouvir a trilha. A animação tem um cursor programado, dados ilustrativos e 28 batidas em 14 segundos. O aplicativo Windows usa seus próprios controles e os metadados da faixa atual. O gráfico do estudo é ilustrativo e o aplicativo não coleta um histórico de escuta.
 
 O [vídeo](Motion/GlassCloud.mp4) tem 840 quadros de 1440 × 1440 a 60 fps. Para reproduzir a renderização no Windows x64, use Node, Edge, Python com NumPy e execute na pasta Motion os comandos abaixo. O último comando gera quatro amostras por quadro com Playwright e as combina no FFmpeg. O arquivo HTML já contém a fonte, o script e a música.
 
 ~~~powershell
-npm ci --legacy-peer-deps
+npm ci
 python score.py
 node render.cjs
 node render.cjs video
@@ -79,6 +97,8 @@ O Acrylic depende do compositor do Windows 11; onde ele não estiver disponível
 
 ## Compilar e rodar
 
+Para preparar o ambiente e verificar o projeto, siga o [guia de desenvolvimento](docs/onboarding.md). O [guia do toolkit](docs/setup.md) descreve como o Codex usa as instruções deste repositório.
+
 ```powershell
 dotnet build GlassCloud.sln -c Release
 dotnet run --project GlassCloud -c Release
@@ -94,12 +114,12 @@ Na raiz do projeto, execute o comando abaixo para publicar `Release\GlassCloud.e
 dotnet publish GlassCloud/GlassCloud.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o Release
 ```
 
-Você pode copiar só o arquivo `Release\GlassCloud.exe`. A reprodução usa o Microsoft Edge WebView2 Runtime instalado no Windows e requer internet. Na primeira execução, o .NET extrai os componentes em uma pasta temporária do usuário. A [arte da nuvem e o ícone](GlassCloud/Assets/Logo.md) ficam no projeto.
+Você pode copiar só o arquivo `Release\GlassCloud.exe`. A reprodução pelo SoundCloud usa o Microsoft Edge WebView2 Runtime instalado no Windows e requer internet. Na primeira execução, o .NET extrai os componentes em uma pasta temporária do usuário. A [arte da nuvem e o ícone](GlassCloud/Assets/Logo.md) ficam no projeto.
 
-Testes unitários (lógica pura: validação de links, fila e persistência):
+Para compilar e executar os testes .NET e os testes do widget com Node.js, use o PowerShell na raiz do repositório.
 
 ```powershell
-dotnet test GlassCloud.sln -c Release
+.\check.ps1
 ```
 
 ## Como usar
@@ -113,7 +133,7 @@ dotnet test GlassCloud.sln -c Release
 Arquivos do app:
 
 - `%AppData%\GlassCloud\settings.json` — preferências, fila e favoritas.
-- `%LocalAppData%\GlassCloud\site\player.html` — página local do widget gerada pelo app na inicialização.
+- `%LocalAppData%\GlassCloud\site\player.html` — página local gerada quando o app inicializa o widget sob demanda.
 - `%LocalAppData%\GlassCloud\webview2\` — dados do WebView2.
 - `%LocalAppData%\GlassCloud\crash.log` — registro de erro não tratado, se ocorrer.
 
@@ -139,15 +159,15 @@ Verificado ao vivo no Windows (capturas de tela e inspeção do `settings.json`)
 - Persistência: `settings.json` gravado durante o uso e ao fechar; ao reabrir, fila de 5 faixas, faixa atual, volume, widget visível/oculto e brilho ambiente foram restaurados corretamente.
 - Ocultar o widget preserva o layout e a reprodução; mostrar de novo exibe o widget e o play funciona.
 
-Testes automatizados: 38 testes xUnit passando (`LinkValidator`, `PlayQueue`, `SettingsStore`, `ArtworkUrl`).
+O [guia de qualidade](docs/quality.md) descreve a cobertura automatizada e os testes manuais de reprodução.
 
 Não verificado / fora do escopo atual:
 
-- **Não consigo ouvir o áudio** neste ambiente. O som depende do widget oficial; o que verifiquei foram o estado do widget (tocando/pausado, posição, fim da faixa) e a interface reagindo a ele.
+- O teste automatizado do widget verifica eventos de reprodução simulados. A saída de som exige uma conferência manual.
 - Links reais de faixas privadas/bloqueadas por região ou DRM (o caminho de erro foi verificado com uma faixa indisponível).
 - Reordenar faixas arrastando (a reordenação é pelos botões subir/descer; a lógica da fila é testada, mas o clique nos botões de mover não foi exercitado ao vivo nesta fase).
-- Teclas de mídia / SMTC (não implementado), busca por texto (propositalmente ausente), download/offline (fora de escopo).
-- Publicação/distribuição, instalador e assinatura de código.
+- Teclas de mídia / SMTC e download de faixas do SoundCloud.
+- Instalador e assinatura de código.
 
 ## Limitações e avisos
 
@@ -159,5 +179,8 @@ Não verificado / fora do escopo atual:
 ## Estrutura
 
 - `GlassCloud/` — app WPF (`App.xaml`, `MainWindow.xaml`, modelos e serviços).
-- `GlassCloud.Tests/` — testes xUnit da lógica pura (`LinkValidatorTests`, `PlayQueueTests`, `SettingsStoreTests`, `ArtworkUrlTests`).
+- `GlassCloud.Tests/` — testes xUnit e testes do widget com Node.js.
 - `GlassCloud.sln` — solução com os dois projetos.
+- `Release/GlassCloud.exe` — aplicativo para Windows x64.
+- `Motion/` — demonstração, estudo interativo e ferramentas de renderização.
+- `docs/` — guias de desenvolvimento e testes.
